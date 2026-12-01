@@ -1,0 +1,91 @@
+# Three Musketeers equity desk — Product manual
+
+## The client and question
+
+The client is a long-term individual investor seeking capital appreciation with moderate risk tolerance. The desk asks whether the filings support a value range and whether the current price leaves a margin of safety. The same desk can research a public company directly or screen for new spinoffs. For companies outside the spinoff workflow, the report supplies company analysis and identifies the spinoff screen as not applicable.
+
+## Run the desk
+
+Clone the team repository and follow the [README setup](README.md#run-the-desk). The desk uses SEC EDGAR for filings and reported facts, Financial Datasets for close and volume observations, and Purdue GenAI Studio for the analyst and Verifier model calls. Set the credentials in the repository-root `.env`.
+
+```bash
+uv sync --project equity_research_team --locked
+uv run --project equity_research_team --locked page
+```
+
+Keep the terminal open and visit [the local desk](http://127.0.0.1:8000/). Enter a ticker and select **Run joined desk**. Enter `SCREEN` to search the registry for an eligible spinoff. A successful run saves the joined report, the analyst report with Verifier marks, a worksheet, and the source manifest in a timestamped run folder. Use `AAPL` to see a company report or `MSGR` to see a spinoff with a matched Form 10 valuation.
+
+## How the desk works
+
+```mermaid
+flowchart TD
+  UI[Browser] -->|subprocess command| Desk[One-desk run]
+  CLI[Terminal] -->|same command| Desk
+  Desk -->|SCREEN| Seeker[Seeker and saved registry]
+  Seeker -->|registry file| Picker[Fixed-rule picker]
+  Picker -->|selected ticker| Tools[SEC and market-data tools]
+  Desk -->|direct ticker| Tools
+  Tools --> Research[Research Analyst]
+  Research --> Financial[Financial Analyst]
+  Financial --> Advisor[Investment Advisor]
+  Advisor --> Manager[Strategy Manager]
+  Manager --> Verifier[Verifier checks claims against saved evidence]
+  Verifier -->|saved report and marks| Worksheet[Investor persona and Python valuation]
+  Worksheet -->|saved worksheet| Hook[Numeric evidence hook]
+  Hook --> Report[Joined report]
+  Report -->|saved files| Replay[Offline replay]
+```
+
+- **Command join.** The browser starts the same run command as the terminal.
+- **Code join.** Code controls the run order, selection rules, and calculations. Manager corrections have a fixed order and a limit.
+- **File joins.** The picker, Verifier, worksheet, and final assembler read saved artifacts from the previous step. The hook refuses unsupported numbers in the worksheet and final output. The Verifier separately records claims as correct, wrong, or unsupported. Those marks can remain in a saved team report even when its worksheet passes the hook.
+- **Replay.** A saved report can be reassembled from the run files without network or model calls. The replay checks whether its output matches the original.
+
+## Live record
+
+| Week | Company and release | EDGAR Accepted time | First report commit time | 24-hour result |
+|---|---|---|---|---|
+| Nov. 9–15 | No weekly report found in the repository | — | — | No evidence on file |
+| Nov. 16–22 | MATW fiscal 2026 results for the period ended Sep. 30 | Nov. 20, 8:22:14 a.m. EST | Nov. 20, 10:52:13 p.m. EST | Inside the window. [Report](https://github.com/zainnn12/FIN67110-Fall2026/blob/bda922d626e4c59cd0ba1129063360731b01e421/runs/live/MATW_TEAM_WORKSHEET_FINAL/MATW_LIVE_REPORT.md) |
+| Nov. 23–29 | No weekly report found in the repository | — | — | No evidence on file |
+| Nov. 30–Dec. 6 | CPRT fiscal first-quarter results for the period ended Oct. 31 | Dec. 1, 6:30:40 a.m. EST | Dec. 1, 11:12:14 a.m. EST | Inside the window. GitHub verified by 11:12:50 a.m. EST. [Report](https://github.com/zainnn12/FIN67110-Fall2026/blob/ea8c6ddf645b590347d0623ffcb502574a55b303/runs/live/CPRT_2026-12-01/CPRT_LIVE_REPORT.md) |
+
+## Audit results
+
+| Report | Automatic Verifier marks | Evidence review and scope |
+|---|---|---|
+| MATW, November 20 live report | 16 correct, 4 wrong, 37 unsupported | Ansh checked the timing, operating cash flow, prior close, and recorded Verifier totals. The prior close comes from market data. The worksheet left the valuation uncomputed. |
+| CPRT, December 1 live report | 4 correct, 8 wrong, 75 unsupported | The release and saved close support all nine reported rows in the draft audit. The worksheet left the valuation uncomputed. |
+
+See [audits and ready-check record](AUDITS.md). We chose MATW because it has a timed report and a teammate's source review. We chose CPRT because its release presents a combined revenue label and reports both GAAP and adjusted EPS, which exercise the desk's source selection.
+
+Ansh's December 1 Windows fresh-clone test produced an Apple report from published commit `a1d0091`. He used help for setup and UTF-8 troubleshooting. Walmart and Microsoft also produced reports after retries on his local liquidity-fix branch. This gives the team a record of the assisted setup and the issues to address for an unassisted run.
+
+## Client recommendation
+
+**Pass on initiating an MSGR position under our current worksheet assumptions.** The matching annual Form 10 basis gives owner cash flow of **−$25.087 million**. The worksheet floors the capitalized value at zero when owner cash flow is negative. The local November 30 demo compared that low case with a saved November 27 close of **$270.93 per share** and returned **Low** conviction. The result applies to the worksheet's assumptions and available periods.
+
+The team would revisit this view when a filing supplies comparable post-spin earnings, depreciation and amortization, capital expenditures, and diluted shares. Positive owner cash flow and a supported low-case value above the price would warrant another review. Inherited obligations and insider purchase evidence also affect conviction. [Krishmi's recomputation](runs/lab07/KRISHMI_MANUAL_REVIEW.md) · [Worksheet rules](skills/spinoff-worksheet/worksheet_config.json)
+
+## Hit rate and base rate
+
+| Evidence | Recorded view at entry | Subsequent price result | Scored? |
+|---|---|---|---|
+| MATW weekly live report | Valuation not computed. Pre-reaction view time uncaptured. | No eligible view-to-price comparison in the saved record | No |
+| MSGR local valuation demo | Price above low-case value. Low conviction. | Later price outcome pending | No |
+| CPRT weekly live report | Valuation not computed | No eligible view-to-price comparison in the saved record | No |
+| **Totals** | **0 eligible comparisons** | **Hit rate and same-sample base rate uncomputed** | — |
+
+The team's prospective spinoff check fixes the size, price-weakness, and insider-buying rules before observing returns. The saved sample has zero eligible results. A forward test needs the price and insider observations used in the score before its return window starts. The current [preregistered plan](runs/lab07/factor_check_plan.md) uses the first post-distribution close as entry, so its entry timing needs review before we claim a forward test. The separate Costco [CRSP analysis](runs/wrds/crsp_reaction_methodology.md) has eight historical event reactions through December 2025, including two positive reactions. That describes a separate sample.
+
+## Decision log
+
+See the [decision log](DECISION_LOG.md) for the filing and worksheet errors we found, the checks used, and the parts-alone comparison status.
+
+## Roles and contributions
+
+**Zainab Fashola — Desk integration and live runs.** I connected the analyst workflow, Verifier, and worksheet to the browser interface. I helped set up Purdue GenAI and tested the desk on Apple and MSG Rangers to check both the regular company analysis and the spinoff valuation. I also organized the live filing evidence so our team could trace each report to the filing and its acceptance time.
+
+**Ansh Doshi — Verification and reproducibility.** I checked report claims against SEC filings. For the Matthews International live report, I reviewed the earnings release and filing and commit timestamps, checked the operating cash-flow figures, and reconciled the Verifier totals. For Checkpoint 4, I'm leading the fresh-clone test and will document the result of following the README on my own computer.
+
+**Krishmi Appuhamilage — Spinoff screening and valuation.** I helped shape our screening rules and valuation worksheet. I recalculated MSG Rangers' owner cash flow and low-case value per share and showed that the worksheet could use matching annual Form 10 figures. I explained how those figures changed the valuation and what new evidence would make us revisit the client's view.
