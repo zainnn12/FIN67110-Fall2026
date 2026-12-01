@@ -9,8 +9,9 @@ ROOT=Path(__file__).resolve().parents[2]
 SCRIPT=ROOT/"skills"/"spinoff-worksheet"
 sys.path.insert(0,str(SCRIPT))
 from spinoff_worksheet_hook import validate_report
-from worksheet import (aligned_owner_cash_flow, assemble, persona_call, save_market_data,
-                       calculate_liquidity, parse_form10_comparable_annual_pro_forma)
+from worksheet import (aligned_owner_cash_flow, apply_saved_market_data, assemble,
+                       calculate_liquidity, format_output, parse_form10_comparable_annual_pro_forma,
+                       persona_call, save_market_data)
 
 def test_hook_passes_clean_and_refuses_seeded_amount_by_line(tmp_path):
     (tmp_path/"facts.json").write_text(json.dumps({"facts":{"net_income":{"current":{"val":10},"prior":{"val":-5}}}}))
@@ -102,6 +103,26 @@ def test_high_conviction_requires_all_five_known_inputs_and_liquidity(tmp_path):
     facts=json.loads((tmp_path/"facts.json").read_text());facts["parent_burden"]={"status":"not known"};(tmp_path/"facts.json").write_text(json.dumps(facts))
     calculate_liquidity(result,tmp_path)
     assert result["conviction"]=="Low"
+
+def test_worksheet_preserves_exact_liquidity_and_passes_with_rounded_display(tmp_path):
+    closes = {"closes": [
+        {"close": "10.00", "volume": "100", "date": "2026-01-01"},
+        {"close": "10.01", "volume": "101", "date": "2026-01-02"},
+    ]}
+    (tmp_path / "worksheet_closes.json").write_text(json.dumps(closes))
+    (tmp_path / "facts.json").write_text(json.dumps({"facts": {}}))
+    result = assemble(tmp_path, "TST")
+    apply_saved_market_data(result, tmp_path)
+    calculate_liquidity(result, tmp_path)
+    (tmp_path / "worksheet.json").write_text(json.dumps(result))
+    report = tmp_path / "worksheet.md"
+    report.write_text(format_output(result, {}))
+
+    assert Decimal(result["median_daily_dollar_volume_usd"]) == Decimal("1005.505")
+    assert result["liquidity_display"]["median_usd"] == "1,005.51"
+    assert "1,005.51 median daily dollar volume = 994.5%" in report.read_text()
+    assert validate_report(report, tmp_path)
+
 
 def test_persona_call_occurs_once_and_liquidity_uses_saved_volume(tmp_path):
     class FakeClient:

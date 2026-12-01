@@ -1,0 +1,26 @@
+{
+  "ticker": "CPRT",
+  "release": "Fiscal 2027 first-quarter earnings for the three months ended October 31, 2026",
+  "accession": "0001193125-26-482831",
+  "accepted": "2026-12-01T06:30:40-05:00",
+  "deadline": "2026-12-02T06:30:40-05:00",
+  "first_attempt": "2026-12-01T11:02:55-05:00",
+  "live_team_run_started": "2026-12-01T11:05:09-05:00",
+  "worksheet_view": "Not computed",
+  "recovery": "Regenerated the worksheet display from the saved live persona response and market data.",
+  "worksheet_hook": "PASS",
+  "final_report_hook": "PASS",
+  "verifier_counts": {
+    "correct": 4,
+    "wrong": 8,
+    "unsupported": 75
+  },
+  "replay": {
+    "status": "PASS",
+    "byte_identical": true,
+    "network_calls": 0,
+    "model_calls": 0,
+    "sha256_saved": "ccb075ba691b2f02b25b99582bbcbb58e8100f7df9b4fc49397a49cedaa4678f",
+    "sha256_replay": "ccb075ba691b2f02b25b99582bbcbb58e8100f7df9b4fc49397a49cedaa4678f"
+  }
+}

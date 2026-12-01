@@ -1158,8 +1158,9 @@ NON_GAAP_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 REVENUE_ROW_LABEL_RE = re.compile(
-    r"^(?:total\s+)?(?:(?:net|operating)\s+)?"
-    r"(?:revenues?|sales)(?:\s*,\s*net)?$",
+    r"^(?:(?:total\s+)?(?:(?:net|operating)\s+)?"
+    r"(?:revenues?|sales)(?:\s*,\s*net)?|"
+    r"total\s+service\s+revenues?\s+and\s+vehicle\s+sales)$",
     re.IGNORECASE,
 )
 RELEASE_NUMBER_CELL_RE = re.compile(

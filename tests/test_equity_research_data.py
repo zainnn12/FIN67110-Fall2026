@@ -413,6 +413,27 @@ class FilingAndReleaseParsingTests(unittest.TestCase):
             metrics.gaap_diluted_eps.source_line,
         )
 
+    def test_prefers_consolidated_service_revenue_and_vehicle_sales_total(self) -> None:
+        text = """
+        Consolidated Statements of Income
+        (In thousands, except per share amounts)
+        Three Months Ended October 31,
+        2026 | 2025 | % Change
+        Service revenues | $ | 1,020,882 | $ | 991,845 | 2.9 | %
+        Vehicle sales | 190,062 | 163,185 | 16.5 | %
+        Total service revenues and vehicle sales | 1,210,944 | 1,155,030 | 4.8 | %
+        Diluted net income per common share | $ | 0.35 | $ | 0.41
+        Non-GAAP diluted net income per common share | $ | 0.37 | $ | 0.41
+        """
+
+        metrics = parse_quarterly_release_metrics(text)
+
+        self.assertEqual(metrics.revenue.current, Decimal("1210944"))
+        self.assertEqual(metrics.revenue.prior, Decimal("1155030"))
+        self.assertEqual(metrics.revenue.unit, "thousand")
+        self.assertEqual(metrics.gaap_diluted_eps.current, Decimal("0.35"))
+        self.assertEqual(metrics.gaap_diluted_eps.prior, Decimal("0.41"))
+
     def test_parses_diluted_at_end_and_parenthesized_loss(self) -> None:
         text = """
         Consolidated Statements of Operations

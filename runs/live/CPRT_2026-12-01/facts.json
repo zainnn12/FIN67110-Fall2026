@@ -1,0 +1,320 @@
+{
+  "company": {
+    "ticker": "CPRT",
+    "cik": 900075,
+    "name": "COPART INC"
+  },
+  "generated_at": "2026-12-01T11:05:11-05:00",
+  "fiscal_year_period_end": "2018-07-31",
+  "prior_year_period_end": "2017-07-31",
+  "selection_rule": "For each metric, select the candidate US-GAAP tag whose latest annual period end is newest; break ties by candidate order. For revenue ties, the total-revenues candidate order prefers Revenues before RevenueFromContractWithCustomerExcludingAssessedTax. Read current and prior facts at the same period ends selected from revenue.",
+  "facts": {
+    "revenue": {
+      "label": "Total revenue",
+      "taxonomy": "us-gaap",
+      "tag": "Revenues",
+      "xbrl_label": "Revenues",
+      "unit": "USD",
+      "tag_latest_period_end": "2018-07-31",
+      "current": {
+        "val": 1805695000,
+        "start": "2017-08-01",
+        "end": "2018-07-31",
+        "accn": "0000900075-18-000048",
+        "fy": 2018,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2018-10-01",
+        "frame": "CY2018"
+      },
+      "prior": {
+        "val": 1447981000,
+        "start": "2016-08-01",
+        "end": "2017-07-31",
+        "accn": "0000900075-18-000048",
+        "fy": 2018,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2018-10-01",
+        "frame": "CY2017"
+      }
+    },
+    "operating_income": {
+      "label": "Operating income",
+      "taxonomy": "us-gaap",
+      "tag": "OperatingIncomeLoss",
+      "xbrl_label": "Operating Income (Loss)",
+      "unit": "USD",
+      "tag_latest_period_end": "2026-07-31",
+      "current": {
+        "val": 584345000,
+        "start": "2017-08-01",
+        "end": "2018-07-31",
+        "accn": "0000900075-20-000021",
+        "fy": 2020,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2020-09-28",
+        "frame": "CY2018"
+      },
+      "prior": {
+        "val": 461299000,
+        "start": "2016-08-01",
+        "end": "2017-07-31",
+        "accn": "0000900075-19-000022",
+        "fy": 2019,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2019-09-30",
+        "frame": "CY2017"
+      }
+    },
+    "net_income": {
+      "label": "Net income",
+      "taxonomy": "us-gaap",
+      "tag": "NetIncomeLoss",
+      "xbrl_label": "Net Income (Loss) Attributable to Parent",
+      "unit": "USD",
+      "tag_latest_period_end": "2026-07-31",
+      "current": {
+        "val": 417867000,
+        "start": "2017-08-01",
+        "end": "2018-07-31",
+        "accn": "0000900075-20-000021",
+        "fy": 2020,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2020-09-28",
+        "frame": "CY2018"
+      },
+      "prior": {
+        "val": 394227000,
+        "start": "2016-08-01",
+        "end": "2017-07-31",
+        "accn": "0000900075-19-000022",
+        "fy": 2019,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2019-09-30",
+        "frame": "CY2017"
+      }
+    },
+    "diluted_eps": {
+      "label": "Diluted EPS",
+      "taxonomy": "us-gaap",
+      "tag": "EarningsPerShareDiluted",
+      "xbrl_label": "Earnings Per Share, Diluted",
+      "unit": "USD/shares",
+      "tag_latest_period_end": "2026-07-31",
+      "current": {
+        "val": 1.73,
+        "start": "2017-08-01",
+        "end": "2018-07-31",
+        "accn": "0000900075-20-000021",
+        "fy": 2020,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2020-09-28",
+        "frame": "CY2018"
+      },
+      "prior": {
+        "val": 1.66,
+        "start": "2016-08-01",
+        "end": "2017-07-31",
+        "accn": "0000900075-19-000022",
+        "fy": 2019,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2019-09-30",
+        "frame": "CY2017"
+      }
+    },
+    "stockholders_equity": {
+      "label": "Stockholders' equity",
+      "taxonomy": "us-gaap",
+      "tag": "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+      "xbrl_label": "Stockholders' Equity, Including Portion Attributable to Noncontrolling Interest",
+      "unit": "USD",
+      "tag_latest_period_end": "2026-07-31",
+      "current": {
+        "val": 1581099000,
+        "end": "2018-07-31",
+        "accn": "0000900075-21-000022",
+        "fy": 2021,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2021-09-27",
+        "frame": "CY2018Q2I"
+      },
+      "prior": {
+        "val": 1098600000,
+        "end": "2017-07-31",
+        "accn": "0000900075-20-000021",
+        "fy": 2020,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2020-09-28",
+        "frame": "CY2017Q2I"
+      }
+    },
+    "long_term_debt": {
+      "label": "Long-term debt",
+      "taxonomy": "us-gaap",
+      "tag": "LongTermDebtNoncurrent",
+      "xbrl_label": "Long-term Debt, Excluding Current Maturities",
+      "unit": "USD",
+      "tag_latest_period_end": "2011-07-31",
+      "current": null,
+      "prior": null
+    },
+    "current_long_term_debt": {
+      "label": "Current portion of long-term debt",
+      "taxonomy": "us-gaap",
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "xbrl_label": "Long-term Debt and Lease Obligation, Current",
+      "unit": "USD",
+      "tag_latest_period_end": "2020-07-31",
+      "current": {
+        "val": 1151000,
+        "end": "2018-07-31",
+        "accn": "0000900075-19-000022",
+        "fy": 2019,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2019-09-30",
+        "frame": "CY2018Q2I"
+      },
+      "prior": {
+        "val": 82155000,
+        "end": "2017-07-31",
+        "accn": "0000900075-18-000048",
+        "fy": 2018,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2018-10-01",
+        "frame": "CY2017Q2I"
+      }
+    },
+    "cash_from_operations": {
+      "label": "Cash from operations",
+      "taxonomy": "us-gaap",
+      "tag": "NetCashProvidedByUsedInOperatingActivities",
+      "xbrl_label": "Net Cash Provided by (Used in) Operating Activities",
+      "unit": "USD",
+      "tag_latest_period_end": "2026-07-31",
+      "current": {
+        "val": 535069000,
+        "start": "2017-08-01",
+        "end": "2018-07-31",
+        "accn": "0000900075-20-000021",
+        "fy": 2020,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2020-09-28",
+        "frame": "CY2018"
+      },
+      "prior": {
+        "val": 492058000,
+        "start": "2016-08-01",
+        "end": "2017-07-31",
+        "accn": "0000900075-19-000022",
+        "fy": 2019,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2019-09-30",
+        "frame": "CY2017"
+      }
+    },
+    "property_additions": {
+      "label": "Additions to property and equipment",
+      "taxonomy": "us-gaap",
+      "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+      "xbrl_label": "Payments to Acquire Property, Plant, and Equipment",
+      "unit": "USD",
+      "tag_latest_period_end": "2026-07-31",
+      "current": {
+        "val": 287910000,
+        "start": "2017-08-01",
+        "end": "2018-07-31",
+        "accn": "0000900075-20-000021",
+        "fy": 2020,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2020-09-28",
+        "frame": "CY2018"
+      },
+      "prior": {
+        "val": 172178000,
+        "start": "2016-08-01",
+        "end": "2017-07-31",
+        "accn": "0000900075-19-000022",
+        "fy": 2019,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2019-09-30",
+        "frame": "CY2017"
+      }
+    },
+    "depreciation_and_amortization": {
+      "label": "Depreciation and amortization",
+      "taxonomy": "us-gaap",
+      "tag": "DepreciationDepletionAndAmortization",
+      "xbrl_label": "Depreciation, Depletion and Amortization",
+      "unit": "USD",
+      "tag_latest_period_end": "2026-07-31",
+      "current": {
+        "val": 78598000,
+        "start": "2017-08-01",
+        "end": "2018-07-31",
+        "accn": "0000900075-20-000021",
+        "fy": 2020,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2020-09-28",
+        "frame": "CY2018"
+      },
+      "prior": {
+        "val": 57000000,
+        "start": "2016-08-01",
+        "end": "2017-07-31",
+        "accn": "0000900075-19-000022",
+        "fy": 2019,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2019-09-30",
+        "frame": "CY2017"
+      }
+    },
+    "diluted_shares": {
+      "label": "Weighted-average diluted shares",
+      "taxonomy": "us-gaap",
+      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+      "xbrl_label": "Weighted Average Number of Shares Outstanding, Diluted",
+      "unit": "shares",
+      "tag_latest_period_end": "2026-07-31",
+      "current": {
+        "val": 241877000,
+        "start": "2017-08-01",
+        "end": "2018-07-31",
+        "accn": "0000900075-20-000021",
+        "fy": 2020,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2020-09-28",
+        "frame": "CY2018"
+      },
+      "prior": {
+        "val": 237019000,
+        "start": "2016-08-01",
+        "end": "2017-07-31",
+        "accn": "0000900075-19-000022",
+        "fy": 2019,
+        "fp": "FY",
+        "form": "10-K",
+        "filed": "2019-09-30",
+        "frame": "CY2017"
+      }
+    }
+  },
+  "annual_only_metrics_status": "available only when supported by the selected 10-K"
+}

@@ -372,7 +372,13 @@ def calculate_liquidity(result, run_dir):
             ordered=sorted(dollar_volumes); mid=len(ordered)//2
             median=ordered[mid] if len(ordered)%2 else (ordered[mid-1]+ordered[mid])/2
             result["median_daily_dollar_volume_usd"]=str(median)
-            result["purchase_size_percent"]=str(Decimal(CONFIG["client_purchase_usd"])/median*100) if median else None
+            share_percent = Decimal(CONFIG["client_purchase_usd"]) / median * 100 if median else None
+            result["purchase_size_percent"] = str(share_percent) if share_percent is not None else None
+            if share_percent is not None:
+                result["liquidity_display"] = {
+                    "median_usd": f"{money(median):,}",
+                    "purchase_percent": f"{share_percent.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%",
+                }
     if result["base_owner_cash_flow_usd_millions"] is not None and result["diluted_shares_millions"] and result["last_eligible_close_usd"]:
         low=Decimal(result.get("low_equity_value_usd_millions",0))/Decimal(result["diluted_shares_millions"])
         result["low_value_per_share_usd"]=decimal_text(low)
@@ -419,9 +425,11 @@ def format_output(result, persona):
     lines.extend(["", "What the next filing must show to change the view: comparable reported-after-spin after-tax earnings, depreciation and amortization, capital spending, and diluted shares for a complete matching period, plus any inherited debt or restrictions.", "", "Insight: "+insight, ""])
     # This liquidity calculation is deliberately appended in code after the persona model call.
     median=result.get("median_daily_dollar_volume_usd")
-    purchase=Decimal(CONFIG["client_purchase_usd"])
     pct=Decimal(result["purchase_size_percent"]) if result.get("purchase_size_percent") else None
-    lines.append(f"Liquidity: $10,000 purchase / {f(median)} median daily dollar volume = {f(pct,1)}%; dates: {result.get('volume_start_date','not known')} to {result.get('volume_end_date','not known')}." if median else "Liquidity: not known; saved daily volume is unavailable.")
+    display = result.get("liquidity_display") or {
+        "median_usd": f(median), "purchase_percent": f"{f(pct,1)}%",
+    }
+    lines.append(f"Liquidity: $10,000 purchase / {display['median_usd']} median daily dollar volume = {display['purchase_percent']}; dates: {result.get('volume_start_date','not known')} to {result.get('volume_end_date','not known')}." if median else "Liquidity: not known; saved daily volume is unavailable.")
     return "\n".join(lines)+"\n"
 
 def main():

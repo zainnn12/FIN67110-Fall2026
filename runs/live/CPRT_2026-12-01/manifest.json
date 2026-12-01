@@ -1,0 +1,39 @@
+{
+  "company": {
+    "ticker": "CPRT",
+    "cik": 900075,
+    "name": "COPART INC"
+  },
+  "run_started": "2026-12-01T11:05:09-05:00",
+  "filing_selection": {
+    "form": "10-K",
+    "accession": "0001193125-26-405731",
+    "filing_date": "2026-09-29",
+    "period": "2026-07-31",
+    "reason": "Latest available primary 10-K; no distribution date was supplied."
+  },
+  "annual_only_facts": "not applicable; selected filing is a 10-K",
+  "documents": [
+    {
+      "label": "10-K",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/900075/000119312526405731/cprt-20260731.htm",
+      "text_file": "10-K_000119312526405731.txt",
+      "accession_number": "0001193125-26-405731",
+      "accepted": "2026-09-28 20:21:33"
+    },
+    {
+      "label": "8-K",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/900075/000119312526482831/cprt-20261201.htm",
+      "text_file": "8-K_000119312526482831.txt",
+      "accession_number": "0001193125-26-482831",
+      "accepted": "2026-12-01 06:30:40"
+    },
+    {
+      "label": "8-K_EX-99.1",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/900075/000119312526482831/cprt-ex99_1.htm",
+      "text_file": "8-K_EX-99.1_000119312526482831.txt",
+      "accession_number": "0001193125-26-482831",
+      "accepted": "2026-12-01 06:30:40"
+    }
+  ]
+}
