@@ -13,8 +13,7 @@ sys.path.insert(0, str(TEAM / "src"))
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "skills" / "spinoff-seeker" / "scripts"))
 from dotenv import dotenv_values
-from equity_research_data import read_openai_api_key
-from research_roles import OpenAIRoleClient, DEFAULT_OPENAI_MODEL
+from research_roles import build_role_client, number_document_lines
 from spinoff_worksheet_hook import validate_report
 from closes_reader import FinancialDatasetsClosesReader
 
@@ -188,22 +187,92 @@ def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None,
             result["view"] = "Not computed: price unavailable"
     return result
 
-PERSONA_SCHEMA={"type":"object","properties":{"analysis":{"type":"string"},"insight":{"type":"string"}},"required":["analysis","insight"],"additionalProperties":False}
+PERSONA_SCHEMA = {
+    "type": "object",
+    "properties": {"analysis": {"type": "string"}, "insight_line": {"type": "integer"}},
+    "required": ["analysis", "insight_line"],
+    "additionalProperties": False,
+}
+RELEASE_FIGURE = re.compile(r"\$\s*\d[\d,.]*|\b\d[\d,.]*\s+(?:percent|million|billion)\b", re.I)
 
 def persona_call(result, run_dir, client=None):
     verified_path=run_dir/"verified_report.md"
     if not verified_path.is_file(): raise ValueError("A saved verified team report is required for the persona call.")
-    release_paths=sorted(run_dir.glob("8-K_EX-99.1_*.txt"))
-    release=release_paths[0].read_text(errors="replace") if release_paths else ""
-    first_paragraph=" ".join([line.strip() for line in release.splitlines() if line.strip()][:18])
-    evidence={"verified_team_report":verified_path.read_text(),"worksheet_computations":result,"saved_filing_facts":json.loads((run_dir/"facts.json").read_text()),"earnings_release_opening_paragraph_candidate":first_paragraph,"saved_earnings_release":release}
-    instructions=(PERSONA+"\n\nUse only this saved evidence. Do not calculate, derive, annualize, estimate, or invent numbers. Do not present any model-derived numerical claim. Return a short evidence-bound analysis and one filing-supported Insight absent from the quoted release opening paragraph. Include the exact accession and saved-text line citation. If evidence does not support this comparison, state that clearly.")
-    request={"task":"Apply the persona to the saved verified run. Do not perform calculations.","context":evidence,"expected_output":{"analysis":"A short prose analysis; no calculations.","insight":"One filing-supported claim absent from the release opening paragraph, with exact accession and saved-text line citation."}}
-    (run_dir/"persona_model_input.json").write_text(json.dumps({"role":"Investor Persona","instructions":instructions,"request":request,"schema_name":"spinoff_persona","output_schema":PERSONA_SCHEMA},indent=2)+"\n")
+    release_paths = sorted(
+        path for prefix in ("8-K_EX-99.1_", "8-K_EX-99_")
+        for path in run_dir.glob(f"{prefix}*.txt")
+    )
+    release_path = release_paths[0] if release_paths else None
+    release = release_path.read_text(errors="replace") if release_path else ""
+    accession = release_path.stem.rsplit("_", 1)[-1] if release_path else None
+    if accession:
+        accession = re.sub(r"^(\d{10})(\d{2})(\d{6})$", r"\1-\2-\3", accession)
+    release_lines = release.splitlines()
+    opening_lines = [(i, line) for i, line in enumerate(release_lines, 1) if line.strip()][:18]
+    first_paragraph = " ".join(line.strip() for _, line in opening_lines)
+    opening_end = opening_lines[-1][0] if opening_lines else 0
+    opening_figures = set(RELEASE_FIGURE.findall(first_paragraph))
+    insight_candidates = {
+        number: line.strip()
+        for number, line in enumerate(release_lines, 1)
+        if accession and number > opening_end and line.rstrip().endswith(".")
+        and set(RELEASE_FIGURE.findall(line)) - opening_figures
+    }
+    evidence = {
+        "verified_team_report": verified_path.read_text(),
+        "worksheet_computations": result,
+        "saved_filing_facts": json.loads((run_dir / "facts.json").read_text()),
+        "earnings_release_opening_paragraph_candidate": first_paragraph,
+        "earnings_release_accession": accession,
+        "saved_earnings_release": number_document_lines(release),
+    }
+    instructions = (
+        PERSONA + "\n\nUse only the saved evidence. The worksheet prints the scores and arithmetic. "
+        "Keep the analysis qualitative. Explain which worksheet inputs support or limit the view "
+        "without writing numbers in the analysis. Do not carry forward values marked wrong or "
+        "unsupported in the verification table. Do not calculate, convert units, or round. "
+        "For the Insight, select the most material line from the supplied candidate lines. "
+        "Prefer a sentence that states its period and units. The worksheet will quote the selected "
+        "line verbatim and cite it. Return 0 when the candidate list is empty."
+    )
+    request = {
+        "task": "Apply the investor persona to the saved evidence.",
+        "context": evidence,
+        "expected_output": {
+            "analysis": "A short qualitative explanation of the worksheet's view or its limits.",
+            "insight_line": "The saved earnings release line to quote, or 0 if unavailable.",
+        },
+    }
+    evidence["insight_candidate_lines"] = list(insight_candidates)
+    schema = {
+        **PERSONA_SCHEMA,
+        "properties": {
+            **PERSONA_SCHEMA["properties"],
+            "insight_line": {"type": "integer", "enum": list(insight_candidates) or [0]},
+        },
+    }
+    (run_dir/"persona_model_input.json").write_text(json.dumps({"role":"Investor Persona","instructions":instructions,"request":request,"schema_name":"spinoff_persona","output_schema":schema},indent=2)+"\n")
     if client is None:
-        api_key=read_openai_api_key(ROOT)
-        client=OpenAIRoleClient(api_key=api_key, model=DEFAULT_OPENAI_MODEL)
-    return client.call(role="Investor Persona", instructions=instructions, request=request, schema_name="spinoff_persona", output_schema=PERSONA_SCHEMA)
+        client = build_role_client(ROOT)
+        print(f"Worksheet model provider: {client.provider} ({client.model})")
+    output = client.call(
+        role="Investor Persona", instructions=instructions, request=request,
+        schema_name="spinoff_persona", output_schema=schema,
+    )
+    (run_dir / "persona_model_output.json").write_text(json.dumps(output, indent=2) + "\n")
+
+    analysis = str(output.get("analysis", "")).strip()
+    view = result.get("view", "Not computed")
+    if view.startswith("Not computed"):
+        analysis = "The available worksheet inputs do not establish a valuation view."
+    elif not analysis or re.search(r"\d", analysis):
+        analysis = f"The worksheet records a {view} view. The supporting inputs are listed below."
+    insight = "No additional filing-supported insight was selected."
+    line_number = output.get("insight_line")
+    if isinstance(line_number, int) and line_number in insight_candidates:
+        quote = insight_candidates[line_number]
+        insight = f'“{quote}” [earnings release accession {accession}, saved-text line {line_number}].'
+    return {"analysis": analysis, "insight": insight}
 
 def offline_persona(result, run_dir):
     """Create correction prose from deterministic results and a saved insight only."""
@@ -362,10 +431,11 @@ def main():
     a=p.parse_args()
     run_dir=a.run_dir.resolve(); result=assemble(run_dir,a.ticker,form10_evidence=a.form10_evidence,form10_accession=a.form10_accession)
     if a.offline:
-        apply_saved_market_data(result,run_dir); persona=offline_persona(result,run_dir)
+        apply_saved_market_data(result,run_dir)
     else:
-        save_market_data(result,run_dir); persona=persona_call(result,run_dir)
+        save_market_data(result,run_dir)
     calculate_liquidity(result,run_dir)
+    persona = offline_persona(result, run_dir) if a.offline else persona_call(result, run_dir)
     out=run_dir/"worksheet.json"; out.write_text(json.dumps(result,indent=2)+"\n")
     if not a.offline:
         (run_dir/"persona_model_call.json").write_text(json.dumps(persona,indent=2)+"\n")

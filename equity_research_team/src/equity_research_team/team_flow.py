@@ -38,8 +38,8 @@ from research_roles import (  # noqa: E402
     ROLE_MANAGER,
     ROLE_RESEARCH,
     compile_report_markdown,
-    extract_ten_k_sections,
     number_document_lines,
+    primary_filing_sections,
     validate_research_citations,
     validate_role_request,
 )
@@ -331,20 +331,6 @@ class EquityResearchTeamFlow(Flow[TeamState]):
             raise ValueError(f"The Steps node did not retain the saved {form} text.")
         return text
 
-    def _primary_sections(self) -> dict[str, Any]:
-        form = self._primary_form()
-        text = self._primary_text()
-        if form == "10-K":
-            return extract_ten_k_sections(text)
-        numbered = number_document_lines(text)
-        full_filing = {
-            "label": "Full 10-Q filing; use only explicitly reported periods and facts.",
-            "line_start": 1,
-            "line_end": len(text.splitlines()),
-            "text": numbered,
-        }
-        return {"business": full_filing, "md_and_a": full_filing}
-
     def _insight_issues(self, role: str, output: Mapping[str, Any]) -> list[str]:
         insight = output.get("insight")
         if not isinstance(insight, Mapping):
@@ -470,7 +456,6 @@ class EquityResearchTeamFlow(Flow[TeamState]):
     def research_analyst(self, _: str) -> dict[str, Any]:
         self._record_node(ROLE_RESEARCH)
         selected = self._selected_filings()
-        sections = self._primary_sections()
         release_text = self.desk.ensure_release_text()
         request = {
             "task": (
@@ -481,8 +466,7 @@ class EquityResearchTeamFlow(Flow[TeamState]):
                 "primary_filing": {
                     "accession_number": self._primary_filing().accession_number,
                     "form": self._primary_form(),
-                    "business_section": sections["business"],
-                    "md_and_a_section": sections["md_and_a"],
+                    **primary_filing_sections(self._primary_text(), self._primary_form()),
                 },
                 "earnings_release": {
                     "accession_number": selected["8-K"].accession_number,
@@ -508,7 +492,7 @@ class EquityResearchTeamFlow(Flow[TeamState]):
         selected = self._selected_filings()
         fact_set = self.desk.ensure_fact_set()
         release_text = self.desk.ensure_release_text()
-        ten_k_sections = self._primary_sections()
+        sections = primary_filing_sections(self._primary_text(), self._primary_form())
         peer_context = []
         for ticker in self.state.peers:
             peer_facts = self.desk.peer_fact_sets.get(ticker)
@@ -541,7 +525,7 @@ class EquityResearchTeamFlow(Flow[TeamState]):
                     for name, arithmetic in calculate_metrics(fact_set, self.desk.price)
                 ],
                 "step_6_quarter": {
-                    "filing": "8-K Exhibit 99.1",
+                    "filing": f"8-K Exhibit {selected.get('release_exhibit_number', '99.1')}",
                     "accession_number": selected["8-K"].accession_number,
                     "deterministic_output": format_quarterly_release_metrics(
                         parse_quarterly_release_metrics(release_text),
@@ -555,7 +539,7 @@ class EquityResearchTeamFlow(Flow[TeamState]):
                 "primary_filing_for_insight": {
                     "form": self._primary_form(),
                     "accession_number": self._primary_filing().accession_number,
-                    "text": ten_k_sections["md_and_a"],
+                    "text": sections["md_and_a_section"],
                 },
                 "step_7_peers": peer_context,
             },
@@ -821,6 +805,7 @@ class EquityResearchTeamFlow(Flow[TeamState]):
                     "reason": selected.get("selection_reason", "not established"),
                 },
                 "8-K": selected["8-K"].accession_number,
+                "release_exhibit_number": selected.get("release_exhibit_number", "99.1"),
             },
             self.desk.run_started,
         )

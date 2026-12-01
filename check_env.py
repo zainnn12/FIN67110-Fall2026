@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from research_roles import MODEL_KEY_NAMES, RoleWorkflowError, selected_model_provider
+
 
 def load_env(path: Path) -> dict[str, str]:
     """Load simple KEY=VALUE entries without an external package."""
@@ -27,18 +29,22 @@ def main() -> None:
         raise SystemExit("ERROR: .env was not found in the course folder.")
 
     values = load_env(env_path)
-    api_key = values.get("API_KEY")
+    try:
+        provider = selected_model_provider(values)
+    except RoleWorkflowError as exc:
+        raise SystemExit(f"ERROR: {exc}") from None
+    key_name = MODEL_KEY_NAMES[provider]
     financial_datasets_api_key = values.get("FINANCIAL_DATASETS_API_KEY")
     user_agent = values.get("SEC_USER_AGENT")
 
-    if not api_key:
-        raise SystemExit("ERROR: API_KEY is missing from .env.")
+    if not values.get(key_name, "").strip():
+        raise SystemExit(f"ERROR: {key_name} is missing from .env.")
     if not financial_datasets_api_key:
         raise SystemExit("ERROR: FINANCIAL_DATASETS_API_KEY is missing from .env.")
     if not user_agent:
         raise SystemExit("ERROR: SEC_USER_AGENT is missing from .env.")
 
-    print("Required environment variables are present.")
+    print(f"Required environment variables are present. Selected model provider: {provider}.")
 
 
 if __name__ == "__main__":

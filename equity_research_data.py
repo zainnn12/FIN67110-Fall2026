@@ -36,6 +36,7 @@ from research_roles import (
     DEFAULT_OPENAI_MODEL,
     OpenAIRoleClient,
     RoleWorkflowError,
+    build_role_client,
     number_document_lines,
     run_four_role_workflow,
 )
@@ -686,22 +687,51 @@ def parse_filing_index(
     return accepted, html
 
 
-def find_exhibit_991_url(index_url: str, index_html: str) -> str:
+@dataclass(frozen=True)
+class EarningsReleaseExhibit:
+    number: str
+    url: str
+
+
+EXHIBIT_NUMBER_RE = re.compile(r"\bExhibit\s+(99(?:\.0?1)?)(?![\w]|\.\d)", re.IGNORECASE)
+
+
+def find_earnings_release_exhibit(
+    index_url: str, index_html: str, primary_8k_text: str = ""
+) -> EarningsReleaseExhibit:
+    """Select 99.1 by convention, or 99 when Item 2.02 names it."""
+    item = ITEM_202_RE.search(primary_8k_text)
+    item_text = primary_8k_text[item.end():] if item else ""
+    item_text = re.split(r"(?im)^\s*Item\s+\d+\.\d+\b", item_text, maxsplit=1)[0]
+    reference_numbers = {number.replace(".01", ".1") for number in EXHIBIT_NUMBER_RE.findall(item_text)}
+    if len(reference_numbers) > 1:
+        raise DeskError(f"Item 2.02 names multiple possible earnings exhibits on {index_url}.")
+    number = next(iter(reference_numbers), "99.1")
     soup = BeautifulSoup(index_html, "html.parser")
+    urls: set[str] = set()
     for row in soup.find_all("tr"):
         cells = row.find_all("td")
-        if not cells:
+        if len(cells) < 4:
             continue
-        type_text = clean_inline_text(cells[3].get_text(" ", strip=True)).upper() if len(cells) > 3 else ""
-        description = clean_inline_text(cells[1].get_text(" ", strip=True)).upper() if len(cells) > 1 else ""
-        normalized_type = type_text.replace(" ", "")
-        is_exhibit = bool(re.fullmatch(r"EX-99\.0?1", normalized_type))
-        if not is_exhibit and not re.search(r"EXHIBIT\s+99\.0?1\b", description):
+        type_text = clean_inline_text(cells[3].get_text(" ", strip=True)).upper().replace(" ", "")
+        type_match = re.fullmatch(r"EX-(99(?:\.0?1)?)", type_text)
+        description = clean_inline_text(cells[1].get_text(" ", strip=True))
+        description_match = EXHIBIT_NUMBER_RE.search(description)
+        exhibit_match = type_match or description_match
+        if exhibit_match is None or exhibit_match.group(1).replace(".01", ".1") != number:
             continue
-        link = row.find("a", href=True)
+        link = cells[2].find("a", href=True)
         if link is not None:
-            return urljoin(index_url, str(link["href"]))
-    raise DeskError("Exhibit 99.1 was not found on the selected 8-K index page.")
+            urls.add(urljoin(index_url, str(link["href"])))
+    if len(urls) == 1:
+        return EarningsReleaseExhibit(number, urls.pop())
+    if urls:
+        raise DeskError(f"Multiple documents match earnings Exhibit {number} on {index_url}.")
+    raise DeskError(f"Earnings Exhibit {number} was not found on the selected 8-K index page: {index_url}.")
+
+
+def find_exhibit_991_url(index_url: str, index_html: str) -> str:
+    return find_earnings_release_exhibit(index_url, index_html).url
 
 
 def parse_iso_date(value: Any) -> date | None:
@@ -1473,6 +1503,7 @@ class EquityResearchDataDesk:
         self.index_html: dict[str, str] = {}
         self.output_dir: Path | None = None
         self.document_texts: dict[str, str] = {}
+        self.release_exhibit: EarningsReleaseExhibit | None = None
         self.release_text: str | None = None
         self.fact_set: dict[str, Any] | None = None
         self.peer_fact_sets: dict[str, dict[str, Any]] = {}
@@ -1548,17 +1579,23 @@ class EquityResearchDataDesk:
             )
         return self.fact_set
 
+    def ensure_release_exhibit(self) -> EarningsReleaseExhibit:
+        if self.release_exhibit is None:
+            company = self.ensure_company()
+            selected = self.ensure_filings()
+            self.ensure_index_details()
+            filing = selected["8-K"]
+            primary_text = resource_to_plain_text(self.client.fetch(filing.primary_document_url(company.cik)))
+            self.release_exhibit = find_earnings_release_exhibit(
+                filing.index_url(company.cik), self.index_html["8-K"], primary_text
+            )
+            selected["release_exhibit_number"] = self.release_exhibit.number
+        return self.release_exhibit
+
     def ensure_release_text(self) -> str:
-        if self.release_text is not None:
-            return self.release_text
-        company = self.ensure_company()
-        selected = self.ensure_filings()
-        self.ensure_index_details()
-        filing = selected["8-K"]
-        exhibit_url = find_exhibit_991_url(
-            filing.index_url(company.cik), self.index_html["8-K"]
-        )
-        self.release_text = resource_to_plain_text(self.client.fetch(exhibit_url))
+        if self.release_text is None:
+            exhibit = self.ensure_release_exhibit()
+            self.release_text = resource_to_plain_text(self.client.fetch(exhibit.url))
         return self.release_text
 
     def step_1(self) -> None:
@@ -1605,10 +1642,9 @@ class EquityResearchDataDesk:
             ),
             ("8-K", selected["8-K"].primary_document_url(company.cik), selected["8-K"]),
         ]
-        exhibit_url = find_exhibit_991_url(
-            selected["8-K"].index_url(company.cik), self.index_html["8-K"]
-        )
-        downloads.append(("8-K_EX-99.1", exhibit_url, selected["8-K"]))
+        exhibit = self.ensure_release_exhibit()
+        release_label = f"8-K_EX-{exhibit.number}"
+        downloads.append((release_label, exhibit.url, selected["8-K"]))
 
         manifest_documents: list[dict[str, Any]] = []
         for label, url, filing in downloads:
@@ -1620,7 +1656,7 @@ class EquityResearchDataDesk:
             path = output_dir / filename
             path.write_text(text, encoding="utf-8")
             self.document_texts[label] = text
-            if label == "8-K_EX-99.1":
+            if label == release_label:
                 self.release_text = text
             print(f"Saved {label}: {path}")
             manifest_documents.append(
@@ -1709,7 +1745,7 @@ class EquityResearchDataDesk:
             print(f"Saved peer facts: {json_path}")
             print(f"Saved peer facts: {csv_path}")
 
-    def run_roles(self, api_key: str, model: str) -> Path:
+    def run_roles(self, api_key: str | None = None, model: str | None = None) -> Path:
         selected = self.ensure_filings()
         primary_form = selected["primary_form"]
         primary_text = self.document_texts.get(primary_form)
@@ -1748,7 +1784,7 @@ class EquityResearchDataDesk:
                 for label, arithmetic in metrics
             ],
             "step_6_quarter": {
-                "filing": "8-K Exhibit 99.1",
+                "filing": f"8-K Exhibit {selected.get('release_exhibit_number', '99.1')}",
                 "accession_number": selected["8-K"].accession_number,
                 "deterministic_output": quarter_lines,
                 "line_numbered_earnings_release": number_document_lines(
@@ -1757,7 +1793,11 @@ class EquityResearchDataDesk:
             },
             "step_7_peers": peer_context,
         }
-        role_client = OpenAIRoleClient(api_key=api_key, model=model)
+        if api_key is None:
+            role_client = build_role_client(self.base_dir, model)
+        else:
+            role_client = OpenAIRoleClient(api_key=api_key, model=model or DEFAULT_OPENAI_MODEL)
+        print(f"Model provider: {role_client.provider} ({role_client.model})")
         return run_four_role_workflow(
             role_client=role_client,
             output_dir=self.ensure_output_dir(),
@@ -1773,6 +1813,7 @@ class EquityResearchDataDesk:
                     "reason": selected["selection_reason"],
                 },
                 "8-K": selected["8-K"].accession_number,
+                "release_exhibit_number": selected.get("release_exhibit_number", "99.1"),
             },
             ten_k_text=primary_text,
             release_text=release_text,
@@ -1784,15 +1825,13 @@ class EquityResearchDataDesk:
         self,
         step: int | None,
         api_key: str | None = None,
-        model: str = DEFAULT_OPENAI_MODEL,
+        model: str | None = None,
     ) -> None:
         if step is not None:
             getattr(self, f"step_{step}")()
             return
         for step_number in range(1, 8):
             getattr(self, f"step_{step_number}")()
-        if api_key is None:
-            raise DeskError("API_KEY is required for the four research roles.")
         self.run_roles(api_key, model)
 
 
@@ -1831,8 +1870,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--model",
-        default=DEFAULT_OPENAI_MODEL,
-        help=f"OpenAI model for all four roles (default: {DEFAULT_OPENAI_MODEL})",
+        help="Override the model for the provider selected in the repository .env",
     )
     return parser
 
@@ -1844,7 +1882,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         peers = normalize_peer_arguments(args.peers)
         user_agent = read_sec_user_agent(base_dir)
-        api_key = read_openai_api_key(base_dir) if args.step is None else None
         client = SecClient(user_agent)
         desk = EquityResearchDataDesk(
             client=client,
@@ -1853,7 +1890,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             price=args.price,
             base_dir=base_dir,
         )
-        desk.run(args.step, api_key=api_key, model=args.model)
+        desk.run(args.step, model=args.model)
     except (
         DeskError,
         RoleWorkflowError,

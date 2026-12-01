@@ -108,12 +108,21 @@ def test_persona_call_occurs_once_and_liquidity_uses_saved_volume(tmp_path):
         calls=0
         def call(self,**kwargs):
             self.calls+=1
-            return {"analysis":"Evidence only.","insight":"not available"}
+            return {"analysis":"The model adds 0.5% and an unsupported view.", "insight_line":19}
     client=FakeClient()
     (tmp_path/"facts.json").write_text(json.dumps({"facts":{}}))
     (tmp_path/"verified_report.md").write_text("Verified.")
-    persona_call({"ticker":"TST"},tmp_path,client=client)
+    release = "Opening.\n" * 18 + "Quarterly capital expenditures were $527 million."
+    (tmp_path/"8-K_EX-99_000002741926000051.txt").write_text(release)
+    persona=persona_call({"ticker":"TST", "view":"Not computed"},tmp_path,client=client)
     assert client.calls==1
+    context=json.loads((tmp_path/"persona_model_input.json").read_text())["request"]["context"]
+    assert context["saved_earnings_release"].splitlines()[-1]=="L19: Quarterly capital expenditures were $527 million."
+    assert context["earnings_release_accession"]=="0000027419-26-000051"
+    assert context["insight_candidate_lines"]==[19]
+    assert "0.5%" not in persona["analysis"]
+    assert "Quarterly capital expenditures were $527 million." in persona["insight"]
+    assert "saved-text line 19" in persona["insight"]
     class FakeReader:
         last_payloads=[{"prices":[{"time":"2026-11-18","volume":100,"close":10},{"time":"2026-11-19","volume":200,"close":10}]}]
         def daily_closes(self,*args):

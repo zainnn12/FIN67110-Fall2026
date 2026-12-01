@@ -14,6 +14,7 @@ from research_roles import (
     calculate_ratio_request,
     compile_report_markdown,
     extract_ten_k_sections,
+    primary_filing_sections,
     run_four_role_workflow,
     validate_role_request,
 )
@@ -127,6 +128,34 @@ class FakeRoleClient:
 
 
 class SourceAndCalculatorTests(unittest.TestCase):
+    def test_10_q_supplies_only_md_and_a_with_original_line_numbers(self) -> None:
+        text = "\n".join([
+            "Table of Contents",
+            "Item 2. | Management's Discussion and Analysis | 15",
+            "Item 3. | Market Risk | 26",
+            "Item 1. Financial Statements",
+            "A financial statement.",
+            "Item 2. Management’s Discussion and Analysis",
+            "Sales increased in the current quarter.",
+            "The retailer opened eight new stores.",
+            "Item 3. Market Risk",
+        ])
+        sections = primary_filing_sections(text, "10-Q")
+
+        self.assertEqual(set(sections), {"md_and_a_section"})
+        section = sections["md_and_a_section"]
+        self.assertEqual((section["line_start"], section["line_end"]), (6, 8))
+        self.assertEqual(
+            section["text"].splitlines(),
+            [f"L{n}: {text.splitlines()[n - 1]}" for n in range(6, 9)],
+        )
+
+    def test_10_q_without_item_boundaries_supplies_one_copy_of_the_filing(self) -> None:
+        sections = primary_filing_sections("Cover\nQuarterly sales increased.", "10-Q")
+
+        self.assertEqual(set(sections), {"md_and_a_section"})
+        self.assertEqual(sections["md_and_a_section"]["text"], "L1: Cover\nL2: Quarterly sales increased.")
+
     def test_extracts_full_document_business_and_mda_line_ranges(self) -> None:
         sections = extract_ten_k_sections(TEN_K_TEXT)
 

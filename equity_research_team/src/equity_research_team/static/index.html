@@ -3,115 +3,282 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Equity Research Agent Team</title>
+  <title>Three Musketeers | Equity Research Desk</title>
   <style>
     :root {
       color-scheme: light;
-      --ink: #16251f;
-      --muted: #65736d;
-      --paper: #f6f4ed;
-      --card: #fffdf7;
-      --line: #d9d5c8;
-      --green: #174f3c;
-      --lime: #d9ef8b;
-      --orange: #d86f3d;
+      --ink: #2b1739;
+      --muted: #66546f;
+      --plum: #583468;
+      --berry: #8a3a6c;
+      --surface: #fffcff;
+      --line: #e7dbe9;
+      --lilac: #f2eaf8;
+      --display: Baskerville, "Iowan Old Style", Palatino, Georgia, serif;
+      --sans: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
     }
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0;
       min-height: 100vh;
-      background:
-        radial-gradient(circle at 82% 4%, rgba(217, 239, 139, .52), transparent 23rem),
-        linear-gradient(180deg, #f8f6ef, var(--paper));
+      background: linear-gradient(160deg, #fff6fa, #f8f3fb 55%, #fffafd);
       color: var(--ink);
-      font: 16px/1.55 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font: 16px/1.55 var(--sans);
     }
-    header, main { width: min(1120px, calc(100% - 32px)); margin: 0 auto; }
-    header { padding: 48px 0 26px; }
-    .eyebrow { color: var(--orange); font-size: .78rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-    h1 { max-width: 760px; margin: 8px 0 12px; font: 700 clamp(2.15rem, 6vw, 4.6rem)/.98 Georgia, serif; letter-spacing: -.045em; }
-    .lede { max-width: 720px; margin: 0; color: var(--muted); font-size: 1.06rem; }
-    .grid { display: grid; grid-template-columns: minmax(280px, .82fr) minmax(0, 1.48fr); gap: 22px; padding-bottom: 56px; }
-    .card { background: rgba(255, 253, 247, .92); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 45px rgba(26, 47, 39, .08); }
-    form { padding: 24px; position: sticky; top: 18px; }
-    label { display: block; margin: 0 0 17px; color: var(--muted); font-size: .85rem; font-weight: 700; letter-spacing: .02em; }
-    input { width: 100%; margin-top: 7px; border: 1px solid #c7c4b8; border-radius: 10px; background: #fff; padding: 12px 13px; color: var(--ink); font: inherit; }
-    input:focus { outline: 3px solid rgba(217, 239, 139, .65); border-color: var(--green); }
-    button { width: 100%; border: 0; border-radius: 10px; background: var(--green); color: white; padding: 13px 18px; font: 800 1rem/1.2 inherit; cursor: pointer; }
-    button:hover { background: #0e3e2e; }
-    button:disabled { cursor: wait; opacity: .6; }
-    #fallback-button { margin-top: 10px; border: 1px solid var(--green); background: transparent; color: var(--green); }
-    #fallback-button:hover { background: #e8efe9; }
-    .note { margin: 15px 0 0; color: var(--muted); font-size: .8rem; }
-    .workspace { min-height: 520px; padding: 24px; }
-    .status-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 18px; }
-    h2 { margin: 0; font: 700 1.35rem/1.2 Georgia, serif; }
-    #status { border-radius: 999px; background: #ebe8dd; padding: 5px 10px; color: var(--muted); font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
-    #status.running { background: #fff0d8; color: #84511e; }
-    #status.complete { background: var(--lime); color: #27431a; }
-    #status.failed { background: #ffe0d8; color: #8a2e20; }
-    #status.fallback { background: #fff0d8; color: #714316; }
-    .nodes { display: flex; flex-wrap: wrap; gap: 8px; min-height: 42px; padding: 18px 0 4px; }
-    .node { border: 1px solid #b9c8bd; border-radius: 999px; background: #edf3ed; padding: 6px 10px; font-size: .8rem; font-weight: 750; animation: arrive .28s ease both; }
-    @keyframes arrive { from { opacity: 0; transform: translateY(5px); } }
-    .placeholder { color: var(--muted); padding: 54px 8px; text-align: center; }
-    details { margin: 17px 0; }
-    summary { color: var(--muted); cursor: pointer; font-weight: 700; }
-    #log { max-height: 180px; overflow: auto; border-radius: 10px; background: #17241f; color: #dce8de; padding: 12px; white-space: pre-wrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-    #report-wrap[hidden], #error[hidden], #fallback-banner[hidden], #fallback-meta[hidden], details[hidden] { display: none; }
-    #fallback-banner { margin-top: 18px; border: 3px solid #a94d21; border-radius: 10px; background: #fff0df; padding: 14px 16px; color: #722d12; font-weight: 900; }
-    #fallback-meta { margin: 13px 0; border-left: 4px solid #a94d21; background: #fff8ee; padding: 11px 14px; color: #512b1d; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
-    #report-path { margin: 7px 0 14px; color: var(--muted); overflow-wrap: anywhere; font-size: .8rem; }
-    #report { max-height: 720px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 19px; color: #23332c; white-space: pre-wrap; font: 13px/1.58 ui-monospace, SFMono-Regular, Menlo, monospace; }
-    #error { margin-top: 18px; border-left: 4px solid var(--orange); background: #fff1eb; padding: 12px 14px; color: #7a2d20; }
-    @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } form { position: static; } header { padding-top: 32px; } }
+    :where(button, input, summary, [tabindex]):focus-visible {
+      outline: 3px solid #9861a7;
+      outline-offset: 3px;
+    }
+    .shell { width: min(1120px, calc(100% - 48px)); margin-inline: auto; }
+    .masthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 0; }
+    .wordmark { display: flex; align-items: center; gap: 12px; }
+    .monogram {
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      flex: none;
+      border-radius: 14px 14px 14px 5px;
+      background: #492858;
+      color: #ffe2f0;
+      font: 700 23px/1 var(--display);
+      letter-spacing: .03em;
+    }
+    .brand { display: block; font-size: .96rem; font-weight: 750; line-height: 1.25; }
+    .brand-detail { display: block; color: var(--muted); font-size: .78rem; }
+    .course { color: var(--plum); font-size: .73rem; font-weight: 750; letter-spacing: .1em; white-space: nowrap; }
+    .hero {
+      isolation: isolate;
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1.65fr) minmax(230px, 1fr);
+      align-items: center;
+      gap: clamp(24px, 4vw, 48px);
+      overflow: hidden;
+      padding: clamp(26px, 4.4vw, 60px);
+      border: 1px solid #ead6e9;
+      border-radius: 28px;
+      background: linear-gradient(110deg, #fce4ef, #f7eaf8 49%, #ebdef9);
+    }
+    .hero::before {
+      position: absolute;
+      z-index: -1;
+      inset: 0 0 0 55%;
+      background: repeating-radial-gradient(ellipse at 90% 72%, transparent 0 21px, #753c9226 22px 23px);
+      mask-image: linear-gradient(90deg, transparent, #000 50%);
+      content: "";
+      pointer-events: none;
+    }
+    h1, h2, h3, p { margin: 0; }
+    h1 {
+      font: 700 clamp(3.05rem, 6vw, 5.25rem)/.94 var(--display);
+      letter-spacing: -.048em;
+    }
+    h1 em { display: block; margin-top: .08em; color: var(--berry); font-weight: 600; }
+    .lede { max-width: 28rem; margin-top: 20px; color: #58435f; font-size: 1.02rem; }
+    .trail {
+      width: min(100%, 292px);
+      justify-self: end;
+      padding: 22px 24px;
+      border: 1px solid #ffffff24;
+      border-radius: 20px 20px 20px 6px;
+      background: linear-gradient(148deg, #50305f, #332040);
+      color: #fff7fe;
+      box-shadow: 0 12px 32px #49265d26;
+    }
+    .trail h2 { margin-bottom: 14px; color: #f8cde3; font: 750 .72rem/1.4 var(--sans); letter-spacing: .13em; text-transform: uppercase; }
+    .trail ol { margin: 0; padding: 0; list-style: none; }
+    .trail li { position: relative; min-height: 34px; padding: 0 0 13px 19px; font-size: .9rem; }
+    .trail li:last-child { padding-bottom: 0; min-height: auto; }
+    .trail li::before { position: absolute; top: .48em; left: 0; width: 8px; height: 8px; border: 1px solid #ffd3ee; border-radius: 50%; background: #c279aa; content: ""; }
+    .trail li:not(:last-child)::after { position: absolute; top: calc(.48em + 9px); bottom: -4px; left: 3.5px; width: 1px; background: #cfaed269; content: ""; }
+    .grid { display: grid; grid-template-columns: minmax(240px, .68fr) minmax(0, 1.6fr); align-items: start; gap: 22px; padding: 24px 0 56px; }
+    .panel { min-width: 0; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: 0 8px 30px #481d5910; }
+    .controls, .workspace { padding: clamp(18px, 2.5vw, 28px); }
+    .workspace { min-height: 410px; }
+    h2 { font: 700 1.65rem/1.1 var(--display); letter-spacing: -.02em; }
+    h3 { font-size: .93rem; line-height: 1.35; }
+    label { display: block; margin-top: 19px; color: var(--ink); font-size: .84rem; font-weight: 700; }
+    input {
+      width: 100%;
+      margin-top: 6px;
+      border: 1px solid #cdbbd5;
+      border-radius: 11px;
+      background: #fff;
+      padding: 10px 12px;
+      color: var(--ink);
+      font: 700 .94rem/1.45 var(--sans);
+      letter-spacing: .025em;
+    }
+    input::placeholder { color: #74637e; font-weight: 500; }
+    input:read-only { background: #f8f2fa; }
+    .note { margin-top: 7px; color: var(--muted); font-size: .8rem; }
+    button {
+      min-height: 44px;
+      border: 1px solid transparent;
+      border-radius: 11px;
+      padding: 9px 14px;
+      font: 750 .88rem/1.35 var(--sans);
+      cursor: pointer;
+    }
+    button:disabled { cursor: wait; opacity: .65; }
+    .action { width: 100%; }
+    .primary { margin-top: 15px; background: #653a78; color: #fff; }
+    .primary:hover:not(:disabled) { background: #4d285f; }
+    .saved-controls { margin-top: 21px; padding-top: 19px; border-top: 1px solid var(--line); }
+    .shortcut-list { display: flex; flex-wrap: wrap; gap: 7px; margin: 11px 0 12px; }
+    .shortcut { min-height: 34px; border-color: #e6cde1; border-radius: 8px; background: #fbf0f7; color: #71355f; padding: 5px 10px; font-size: .77rem; }
+    .shortcut:hover:not(:disabled), .shortcut[aria-pressed="true"] { border-color: #a16a92; background: #f2d8eb; }
+    .secondary { border-color: #d0b9db; background: #fff; color: var(--plum); }
+    .secondary:hover:not(:disabled) { background: var(--lilac); }
+    .status-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+    #status { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; background: var(--lilac); padding: 5px 10px; color: #583468; font-size: .76rem; font-weight: 750; }
+    #status::before { width: 7px; height: 7px; border-radius: 50%; background: currentColor; content: ""; }
+    #status:is(.queued, .running) { background: #eee1f9; color: #633085; }
+    #status.complete { background: #e2f3e9; color: #225a40; }
+    #status.failed { background: #f9e4eb; color: #8a2e4c; }
+    #status.fallback { background: #fbecdc; color: #79502b; }
+    .nodes { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; padding: 0; list-style: none; }
+    .nodes:empty { display: none; }
+    .node { display: inline-flex; align-items: center; gap: 7px; border: 1px solid #e6d7ed; border-radius: 999px; background: #f9f3fc; padding: 6px 10px; font-size: .78rem; font-weight: 650; }
+    .node::before { width: 6px; height: 6px; flex: none; border-radius: 50%; background: #956197; content: ""; }
+    .placeholder {
+      display: grid;
+      justify-items: center;
+      align-content: center;
+      min-height: 244px;
+      margin-top: 18px;
+      padding: 28px 15px;
+      border: 1px dashed #dbc8e5;
+      border-radius: 14px;
+      background: linear-gradient(155deg, #fdf7fc, #f8f2fb);
+      text-align: center;
+    }
+    .placeholder::before {
+      width: 35px;
+      height: 42px;
+      margin-bottom: 13px;
+      border: 1px solid #b68bc1;
+      border-radius: 5px 11px 5px 5px;
+      background: linear-gradient(#bf96c6, #bf96c6) 8px 13px / 15px 1px no-repeat,
+                  linear-gradient(#bf96c6, #bf96c6) 8px 20px / 18px 1px no-repeat,
+                  linear-gradient(#bf96c6, #bf96c6) 8px 27px / 11px 1px no-repeat, #fff;
+      box-shadow: 3px 4px #ead8f0;
+      content: "";
+    }
+    .placeholder h3 { font: 700 1.35rem/1.15 var(--display); }
+    .placeholder p { margin-top: 5px; color: var(--muted); font-size: .85rem; }
+    details { margin: 16px 0; }
+    summary { cursor: pointer; color: var(--plum); font-size: .87rem; font-weight: 700; }
+    pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+    #log { max-height: 180px; overflow: auto; border-radius: 10px; background: #352342; color: #f5eaf9; padding: 14px; font: 12px/1.55 var(--mono); }
+    #fallback-banner, #error { margin-top: 17px; border: 1px solid; border-left-width: 4px; border-radius: 9px; padding: 12px 14px; }
+    #fallback-banner { border-color: #dec09d; background: #fff4e5; color: #613c1d; font-weight: 750; }
+    #error { border-color: #e5b8c8; background: #fcedf3; color: #742941; overflow-wrap: anywhere; }
+    #fallback-meta { margin: 12px 0 19px; border-radius: 10px; background: #f6eff9; padding: 13px; color: var(--plum); font: 12px/1.55 var(--mono); }
+    #report-wrap { margin-top: 18px; }
+    #report-path { margin: 6px 0 13px; color: var(--muted); overflow-wrap: anywhere; font: 12px/1.55 var(--mono); }
+    #report { max-height: 720px; overflow: auto; margin: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: clamp(13px, 2vw, 22px); color: var(--ink); font: 13px/1.65 var(--mono); }
+    @media (max-width: 740px) {
+      .hero, .grid { grid-template-columns: 1fr; }
+      .hero::before { inset-inline-start: 30%; }
+      .trail { width: 100%; max-width: 320px; justify-self: start; }
+      .workspace { min-height: 310px; }
+    }
+    @media (max-width: 420px) {
+      .shell { width: calc(100% - 28px); }
+      .masthead { padding: 15px 0; }
+      .hero { padding: 22px; }
+      h1 { font-size: clamp(2.2rem, 11vw, 2.9rem); }
+      .grid { gap: 14px; padding-top: 14px; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div class="eyebrow">FIN 67110 · Agent desk</div>
-    <h1>Research that shows its work.</h1>
-    <p class="lede">Run the deterministic one-desk pipeline and read the saved final report after the mandatory Verifier and worksheet hook.</p>
-  </header>
-  <main class="grid">
-    <form id="run-form" class="card">
-      <label>Ticker or SCREEN
-        <input id="ticker" name="ticker" placeholder="MSGR or SCREEN" maxlength="10" autocomplete="off" required>
-      </label>
-      <button id="run-button" type="submit">Run joined desk</button>
-      <button id="fallback-button" type="button">Open saved fallback</button>
-      <p class="note">The joined path uses the saved work-folder configuration. The fallback path reads saved NVDA or WMT files only and makes no network or model call.</p>
-    </form>
-
-    <section class="card workspace" aria-live="polite">
-      <div class="status-row">
-        <h2>Run evidence</h2>
-        <span id="status">Ready</span>
+  <header class="shell masthead">
+    <div class="wordmark">
+      <span class="monogram" aria-hidden="true">III</span>
+      <div>
+        <span class="brand">Three Musketeers</span>
+        <span class="brand-detail">Equity research desk</span>
       </div>
-      <div id="nodes" class="nodes" aria-label="Node order"></div>
-      <div id="placeholder" class="placeholder">The six fixed nodes will appear here in order.</div>
-      <details id="log-wrap" hidden>
-        <summary>Exact run log</summary>
-        <pre id="log"></pre>
-      </details>
-      <div id="error" hidden></div>
-      <div id="fallback-banner" role="alert" hidden>Fallback evidence — not a successful live model-assisted report</div>
-      <pre id="fallback-meta" hidden></pre>
-      <section id="report-wrap" hidden>
-        <h2 id="report-title">Joined desk final report</h2>
-        <p id="report-path"></p>
-        <pre id="report"></pre>
-      </section>
+    </div>
+    <span class="course">FIN 67110</span>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="desk-title">
+      <div>
+        <h1 id="desk-title">Make the case. <em>Keep the receipts.</em></h1>
+        <p class="lede">Enter a ticker and follow the one-desk pipeline from SEC filings to the final report.</p>
+      </div>
+      <aside class="trail" aria-labelledby="trail-title">
+        <h2 id="trail-title">Evidence trail</h2>
+        <ol role="list">
+          <li>Read the SEC filings</li>
+          <li>Verify the report claims</li>
+          <li>Check the worksheet and report</li>
+        </ol>
+      </aside>
     </section>
+
+    <div class="grid">
+      <form id="run-form" class="panel controls" aria-labelledby="start-title">
+        <h2 id="start-title">Start your research</h2>
+        <label for="ticker">Ticker or SCREEN</label>
+        <input id="ticker" name="ticker" placeholder="MSGR or SCREEN" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="ticker-help" required>
+        <p id="ticker-help" class="note">Use <strong>SCREEN</strong> to run the spinoff screen.</p>
+        <button id="run-button" class="action primary" type="submit">Run joined desk <span aria-hidden="true">→</span></button>
+
+        <div class="saved-controls">
+          <h3>Saved evidence</h3>
+          <p class="note">Open an NVDA or WMT report and worksheet offline.</p>
+          <div class="shortcut-list" role="group" aria-label="Saved evidence tickers">
+            <button class="shortcut" type="button" data-ticker="NVDA" aria-pressed="false">NVDA</button>
+            <button class="shortcut" type="button" data-ticker="WMT" aria-pressed="false">WMT</button>
+          </div>
+          <button id="fallback-button" class="action secondary" type="button">Open saved fallback</button>
+        </div>
+      </form>
+
+      <section class="panel workspace" aria-labelledby="results-title">
+        <div class="status-row">
+          <h2 id="results-title">Run evidence</h2>
+          <span id="status" role="status">Ready</span>
+        </div>
+        <ol id="nodes" class="nodes" role="list" aria-label="Node order" aria-live="polite"></ol>
+        <div id="placeholder" class="placeholder">
+          <h3 id="placeholder-title">Your report will appear here</h3>
+          <p id="placeholder-detail">Watch each step as the desk runs.</p>
+        </div>
+        <details id="log-wrap" hidden>
+          <summary>Exact run log</summary>
+          <pre id="log" tabindex="0" aria-label="Run log"></pre>
+        </details>
+        <div id="error" role="alert" hidden></div>
+        <div id="fallback-banner" role="alert" hidden>Fallback evidence — not a successful live model-assisted report</div>
+        <pre id="fallback-meta" hidden></pre>
+        <section id="report-wrap" aria-labelledby="report-title" hidden>
+          <h2 id="report-title">Joined desk final report</h2>
+          <p id="report-path"></p>
+          <pre id="report" tabindex="0" aria-labelledby="report-title"></pre>
+        </section>
+      </section>
+    </div>
   </main>
 
   <script>
     const form = document.querySelector('#run-form');
+    const ticker = document.querySelector('#ticker');
     const button = document.querySelector('#run-button');
     const fallbackButton = document.querySelector('#fallback-button');
+    const shortcuts = form.querySelectorAll('[data-ticker]');
     const status = document.querySelector('#status');
     const nodes = document.querySelector('#nodes');
     const placeholder = document.querySelector('#placeholder');
+    const placeholderTitle = document.querySelector('#placeholder-title');
+    const placeholderDetail = document.querySelector('#placeholder-detail');
     const logWrap = document.querySelector('#log-wrap');
     const log = document.querySelector('#log');
     const error = document.querySelector('#error');
@@ -123,20 +290,55 @@
     const reportPath = document.querySelector('#report-path');
 
     function setStatus(value) {
-      status.textContent = value;
-      status.className = value.toLowerCase();
+      const state = value.toLowerCase();
+      status.textContent = state.charAt(0).toUpperCase() + state.slice(1);
+      status.className = state;
     }
 
-    function resetWorkspace() {
+    function setBusy(busy) {
+      button.disabled = busy;
+      fallbackButton.disabled = busy;
+      ticker.readOnly = busy;
+      shortcuts.forEach((shortcut) => { shortcut.disabled = busy; });
+    }
+
+    function showError(message) {
+      setStatus('Failed');
+      placeholder.hidden = true;
+      error.textContent = message;
+      error.hidden = false;
+      setBusy(false);
+    }
+
+    function resetWorkspace(saved) {
       nodes.replaceChildren();
       log.textContent = '';
+      logWrap.hidden = saved;
+      logWrap.open = false;
       error.hidden = true;
       fallbackBanner.hidden = true;
       fallbackMeta.hidden = true;
       reportWrap.hidden = true;
       reportTitle.textContent = 'Joined desk final report';
+      placeholderTitle.textContent = saved ? 'Opening saved evidence' : 'Waiting for the first step';
+      placeholderDetail.textContent = saved ? 'Loading the report and worksheet.' : 'Run steps will appear as they start.';
       placeholder.hidden = false;
     }
+
+    function updateShortcuts() {
+      const selected = ticker.value.trim().toUpperCase();
+      shortcuts.forEach((shortcut) => {
+        shortcut.setAttribute('aria-pressed', String(shortcut.dataset.ticker === selected));
+      });
+    }
+
+    ticker.addEventListener('input', updateShortcuts);
+    shortcuts.forEach((shortcut) => {
+      shortcut.addEventListener('click', () => {
+        ticker.value = shortcut.dataset.ticker;
+        updateShortcuts();
+      });
+    });
 
     function openEventStream(runId) {
       const stream = new EventSource(`/api/runs/${runId}/events`);
@@ -145,7 +347,7 @@
         if (item.kind === 'status') setStatus(item.status);
         if (item.kind === 'node') {
           placeholder.hidden = true;
-          const chip = document.createElement('span');
+          const chip = document.createElement('li');
           chip.className = 'node';
           chip.textContent = item.name;
           nodes.append(chip);
@@ -156,11 +358,12 @@
         }
         if (item.kind === 'complete') {
           setStatus('Complete');
+          placeholder.hidden = true;
           report.textContent = item.report;
           reportPath.textContent = item.report_path;
           reportWrap.hidden = false;
-          button.disabled = false;
-          fallbackButton.disabled = false;
+          report.scrollTop = 0;
+          setBusy(false);
           stream.close();
         }
         if (item.kind === 'fallback') {
@@ -182,81 +385,52 @@
           report.textContent = item.report;
           reportPath.textContent = item.fallback_report_path;
           reportWrap.hidden = false;
-          button.disabled = false;
-          fallbackButton.disabled = false;
+          report.scrollTop = 0;
+          setBusy(false);
           stream.close();
         }
         if (item.kind === 'error') {
-          setStatus('Failed');
-          error.textContent = item.message;
-          error.hidden = false;
-          button.disabled = false;
-          fallbackButton.disabled = false;
+          showError(item.message);
           stream.close();
         }
       };
       stream.onerror = () => {
-        if (!['Complete', 'Failed', 'Fallback'].includes(status.textContent)) {
-          setStatus('Failed');
-          error.textContent = 'The live event connection stopped.';
-          error.hidden = false;
-          button.disabled = false;
-          fallbackButton.disabled = false;
+        if (!['complete', 'failed', 'fallback'].includes(status.className)) {
+          showError('The connection to the desk stopped.');
         }
         stream.close();
       };
     }
 
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      button.disabled = true;
-      fallbackButton.disabled = true;
-      resetWorkspace();
-      logWrap.hidden = false;
+    async function startRequest(saved) {
+      const endpoint = saved ? '/api/fallbacks' : '/api/runs';
+      const defaultError = saved ? 'The saved fallback did not open.' : 'The run did not start.';
+      const payload = {ticker: ticker.value};
+      setBusy(true);
+      resetWorkspace(saved);
       setStatus('Queued');
 
-      const payload = {ticker: document.querySelector('#ticker').value};
       try {
-        const response = await fetch('/api/runs', {
+        const response = await fetch(endpoint, {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify(payload)
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.detail?.[0]?.msg || data.detail || 'The run did not start.');
+        if (!response.ok) throw new Error(data.detail?.[0]?.msg || data.detail || defaultError);
         openEventStream(data.run_id);
       } catch (runError) {
-        setStatus('Failed');
-        error.textContent = runError.message;
-        error.hidden = false;
-        button.disabled = false;
-        fallbackButton.disabled = false;
+        showError(runError.message);
       }
+    }
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      startRequest(false);
     });
 
-    fallbackButton.addEventListener('click', async () => {
-      button.disabled = true;
-      fallbackButton.disabled = true;
-      resetWorkspace();
-      logWrap.hidden = true;
-      setStatus('Queued');
-      const payload = {ticker: document.querySelector('#ticker').value};
-      try {
-        const response = await fetch('/api/fallbacks', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(payload)
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || 'The saved fallback did not open.');
-        openEventStream(data.run_id);
-      } catch (fallbackError) {
-        setStatus('Failed');
-        error.textContent = fallbackError.message;
-        error.hidden = false;
-        button.disabled = false;
-        fallbackButton.disabled = false;
-      }
+    fallbackButton.addEventListener('click', () => {
+      if (ticker.reportValidity()) startRequest(true);
     });
   </script>
 </body>

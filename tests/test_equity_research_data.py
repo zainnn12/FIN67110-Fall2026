@@ -14,6 +14,7 @@ from equity_research_data import (
     calculate_metrics,
     apply_primary_filing_scope,
     extract_aligned_facts,
+    find_earnings_release_exhibit,
     find_exhibit_991_url,
     format_quarterly_release_metrics,
     matching_release_lines,
@@ -335,6 +336,27 @@ class FactSelectionTests(unittest.TestCase):
 
 
 class FilingAndReleaseParsingTests(unittest.TestCase):
+    def test_finds_exhibit_99_named_in_item_202(self) -> None:
+        index = "https://www.sec.gov/Archives/edgar/data/27419/000002741926000051/index.htm"
+        html = """
+        <table>
+          <tr><td>2</td><td>EX-99</td>
+              <td><a href="a2026q3ex-99.htm">a2026q3ex-99.htm</a></td><td>EX-99</td></tr>
+          <tr><td>3</td><td>Supplement</td>
+              <td><a href="supplement.htm">supplement.htm</a></td><td>EX-99.1</td></tr>
+        </table>
+        """
+        primary = "Item 2.02\nThe News Release is attached hereto as Exhibit 99.\nItem 9.01\nExhibit 99.1: Supplement."
+        exhibit = find_earnings_release_exhibit(index, html, primary)
+        self.assertEqual(exhibit.number, "99")
+        self.assertEqual(exhibit.url, index.replace("index.htm", "a2026q3ex-99.htm"))
+
+    def test_does_not_treat_unconfirmed_exhibit_99_as_the_release(self) -> None:
+        html = "<tr><td>2</td><td>EX-99</td><td><a href='other.htm'>Document</a></td><td>EX-99</td></tr>"
+        primary = "Item 2.02\nRelease details.\nItem 9.01\nExhibit 99: Other material."
+        with self.assertRaisesRegex(DeskError, "Earnings Exhibit 99.1 was not found"):
+            find_earnings_release_exhibit("https://www.sec.gov/example-index.htm", html, primary)
+
     def test_finds_exhibit_991(self) -> None:
         html = """
         <table class="tableFile">

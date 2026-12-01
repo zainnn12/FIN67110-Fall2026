@@ -17,6 +17,15 @@ from typing import Any, Protocol
 
 
 DEFAULT_OPENAI_MODEL = "gpt-6-astra"
+DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+DEFAULT_PURDUE_MODEL = "gpt-oss:120b"
+MODEL_KEY_NAMES = {
+    "openai": "API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "purdue": "GENAI_API_KEY",
+}
+GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models"
+PURDUE_CHAT_COMPLETIONS = "https://genai.rcac.purdue.edu/api/chat/completions"
 
 ROLE_RESEARCH = "Research Analyst"
 ROLE_FINANCIAL = "Financial Analyst"
@@ -266,6 +275,8 @@ required structured output."""
 class OpenAIRoleClient:
     """Call role models with the official OpenAI Python SDK."""
 
+    provider = "openai"
+
     def __init__(self, api_key: str, model: str = DEFAULT_OPENAI_MODEL) -> None:
         if not api_key.strip():
             raise RoleWorkflowError("API_KEY is empty in .env.")
@@ -308,16 +319,224 @@ class OpenAIRoleClient:
         except Exception as exc:
             raise RoleWorkflowError(f"{role} model call failed: {exc}") from exc
 
-        raw_output = getattr(response, "output_text", "")
-        if not raw_output:
-            raise RoleWorkflowError(f"{role} returned no structured text output.")
+        return _parse_role_output(role, getattr(response, "output_text", ""))
+
+
+class GeminiRoleClient:
+    """Send the same role request and JSON schema to the Gemini Developer API."""
+
+    provider = "gemini"
+
+    def __init__(self, api_key: str, model: str = DEFAULT_GEMINI_MODEL) -> None:
+        self._api_key = api_key.strip()
+        self.model = model.strip()
+        if not self._api_key:
+            raise RoleWorkflowError("GEMINI_API_KEY is empty in .env.")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", self.model):
+            raise RoleWorkflowError("Use a Gemini model ID such as gemini-3.1-flash-lite.")
+
+    def call(
+        self,
+        *,
+        role: str,
+        instructions: str,
+        request: Mapping[str, Any],
+        schema_name: str,
+        output_schema: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        import requests
+
+        validate_role_request(request)
+        print(f"\nRole: {role}")
         try:
-            parsed = json.loads(raw_output)
-        except json.JSONDecodeError as exc:
-            raise RoleWorkflowError(f"{role} returned invalid JSON.") from exc
-        if not isinstance(parsed, dict):
-            raise RoleWorkflowError(f"{role} returned a non-object JSON value.")
-        return parsed
+            response = requests.post(
+                f"{GEMINI_API}/{self.model}:generateContent",
+                headers={"x-goog-api-key": self._api_key},
+                json={
+                    "systemInstruction": {"parts": [{"text": instructions}]},
+                    "contents": [{
+                        "role": "user",
+                        "parts": [{"text": json.dumps(request, ensure_ascii=False)}],
+                    }],
+                    "generationConfig": {
+                        "responseMimeType": "application/json",
+                        "responseJsonSchema": dict(output_schema),
+                    },
+                },
+                timeout=(10, 120),
+                allow_redirects=False,
+            )
+        except requests.RequestException:
+            raise RoleWorkflowError(f"{role} could not reach the Gemini API.") from None
+
+        if response.status_code == 429:
+            raise RoleWorkflowError(
+                f"{role} Gemini model call failed (HTTP 429). Check your project's quota in Google AI Studio."
+            )
+        if response.status_code == 400:
+            try:
+                details = response.json().get("error", {}).get("details", [])
+                invalid_key = any(
+                    isinstance(detail, dict) and detail.get("reason") == "API_KEY_INVALID"
+                    for detail in details
+                )
+            except (AttributeError, TypeError, ValueError):
+                invalid_key = False
+            if invalid_key:
+                raise RoleWorkflowError(
+                    f"{role} Gemini model call failed (HTTP 400, API_KEY_INVALID). "
+                    "Replace GEMINI_API_KEY in the desk's .env with a valid key from Google AI Studio."
+                )
+        if not 200 <= response.status_code < 300:
+            raise RoleWorkflowError(
+                f"{role} Gemini model call failed (HTTP {response.status_code}). "
+                "Check the project key, selected model, and model access in Google AI Studio."
+            )
+        try:
+            candidate = response.json()["candidates"][0]
+            finished = candidate.get("finishReason") == "STOP"
+            text = "".join(
+                part.get("text", "") for part in candidate["content"]["parts"]
+                if not part.get("thought", False)
+            )
+        except (IndexError, KeyError, TypeError, AttributeError, ValueError):
+            raise RoleWorkflowError(f"{role} returned no usable Gemini response for {schema_name}.") from None
+        if not finished:
+            raise RoleWorkflowError(f"{role} Gemini response ended before completing {schema_name}.")
+        return _parse_role_output(role, text)
+
+
+class PurdueRoleClient:
+    """Run structured role calls on Purdue GenAI Studio's vLLM models."""
+
+    provider = "purdue"
+
+    def __init__(self, api_key: str, model: str = DEFAULT_PURDUE_MODEL) -> None:
+        self._api_key = api_key.strip()
+        self.model = model.strip()
+        if not self._api_key:
+            raise RoleWorkflowError("GENAI_API_KEY is empty in .env.")
+        if not self.model:
+            raise RoleWorkflowError("The Purdue GenAI model ID is empty.")
+
+    def call(
+        self,
+        *,
+        role: str,
+        instructions: str,
+        request: Mapping[str, Any],
+        schema_name: str,
+        output_schema: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        import requests
+
+        validate_role_request(request)
+        print(f"\nRole: {role}")
+        body = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": json.dumps(request, ensure_ascii=False)},
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": schema_name, "schema": dict(output_schema)},
+            },
+            "stream": False,
+        }
+        if self.model == DEFAULT_PURDUE_MODEL and role == ROLE_FINANCIAL:
+            body.update(max_tokens=6000, reasoning_effort="low")
+        try:
+            response = requests.post(
+                PURDUE_CHAT_COMPLETIONS,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json=body,
+                timeout=(10, 180),
+                allow_redirects=False,
+            )
+        except requests.Timeout:
+            raise RoleWorkflowError(f"{role} timed out waiting for Purdue GenAI.") from None
+        except requests.RequestException:
+            raise RoleWorkflowError(f"{role} could not reach Purdue GenAI.") from None
+
+        if response.status_code in (401, 403):
+            raise RoleWorkflowError(
+                f"{role} Purdue GenAI request was denied (HTTP {response.status_code}). "
+                "Check GENAI_API_KEY and model access in Purdue GenAI Studio."
+            )
+        if response.status_code == 429:
+            raise RoleWorkflowError(f"{role} reached the Purdue GenAI rate limit. Wait and retry.")
+        if response.status_code == 400:
+            context_limit = re.search(
+                r"Input length \((\d+)\) exceeds model's maximum context length \((\d+)\)",
+                response.text,
+            )
+            if context_limit:
+                input_tokens, limit = map(int, context_limit.groups())
+                raise RoleWorkflowError(
+                    f"{role} sent {input_tokens:,} tokens to Purdue GenAI. "
+                    f"The {self.model} context limit is {limit:,} tokens."
+                )
+        if not 200 <= response.status_code < 300:
+            raise RoleWorkflowError(
+                f"{role} Purdue GenAI model call failed (HTTP {response.status_code}) for {self.model}."
+            )
+
+        try:
+            payload = response.json()
+        except ValueError:
+            raise RoleWorkflowError(f"{role} received invalid JSON from Purdue GenAI.") from None
+        if payload is None:
+            raise RoleWorkflowError(f"{role} received an empty Purdue GenAI response. Wait and retry.")
+        try:
+            choice = payload["choices"][0]
+            finished = choice["finish_reason"] == "stop"
+            content = choice["message"]["content"]
+        except (IndexError, KeyError, TypeError):
+            raise RoleWorkflowError(f"{role} received no usable Purdue GenAI output for {schema_name}.") from None
+        if not finished or not isinstance(content, str):
+            raise RoleWorkflowError(f"{role} Purdue GenAI response did not complete {schema_name}.")
+        return _parse_role_output(role, content)
+
+
+def _parse_role_output(role: str, text: str) -> dict[str, Any]:
+    if not text:
+        raise RoleWorkflowError(f"{role} returned no structured text output.")
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        raise RoleWorkflowError(f"{role} returned invalid JSON.") from None
+    if not isinstance(parsed, dict):
+        raise RoleWorkflowError(f"{role} returned a non-object JSON value.")
+    return parsed
+
+
+def selected_model_provider(values: Mapping[str, str | None]) -> str:
+    provider = (values.get("AI_PROVIDER") or "").strip().lower() or "openai"
+    if provider not in MODEL_KEY_NAMES:
+        raise RoleWorkflowError("Set AI_PROVIDER to openai, gemini, or purdue in .env.")
+    return provider
+
+
+def build_role_client(
+    base_dir: Path, model: str | None = None
+) -> OpenAIRoleClient | GeminiRoleClient | PurdueRoleClient:
+    """Use the selected provider from the repository's local .env."""
+    from dotenv import dotenv_values
+
+    values = dotenv_values(base_dir / ".env")
+    provider = selected_model_provider(values)
+    key_name = MODEL_KEY_NAMES[provider]
+    key = (values.get(key_name) or "").strip()
+    if not key:
+        raise RoleWorkflowError(f"{key_name} is missing or empty in the repository .env.")
+    if provider == "gemini":
+        configured_model = (values.get("GEMINI_MODEL") or "").strip()
+        return GeminiRoleClient(key, model or configured_model or DEFAULT_GEMINI_MODEL)
+    if provider == "purdue":
+        configured_model = (values.get("GENAI_MODEL") or "").strip()
+        return PurdueRoleClient(key, model or configured_model or DEFAULT_PURDUE_MODEL)
+    return OpenAIRoleClient(key, model or DEFAULT_OPENAI_MODEL)
 
 
 def validate_role_request(request: Mapping[str, Any]) -> None:
@@ -346,10 +565,9 @@ def _is_heading(line: str, item: str, title_word: str | None = None) -> bool:
     return title_word.casefold() in normalized[match.end() :].casefold()
 
 
-def extract_ten_k_sections(text: str) -> dict[str, dict[str, Any]]:
-    """Extract Item 1 and Item 7 while preserving full-document line numbers."""
-    lines = text.splitlines()
-
+def _filing_item_section(
+    lines: Sequence[str], form: str, start_item: str, title_word: str, end_item: str, label: str
+) -> dict[str, Any]:
     def heading_at(index: int, item: str, title_word: str | None = None) -> bool:
         if _is_heading(lines[index], item, title_word):
             return True
@@ -361,45 +579,57 @@ def extract_ten_k_sections(text: str) -> dict[str, dict[str, Any]]:
             for next_index in range(index + 1, min(index + 4, len(lines)))
         )
 
-    def section(
-        start_item: str,
-        title_word: str,
-        end_item: str,
-        label: str,
-    ) -> dict[str, Any]:
-        starts = [
-            index
-            for index in range(len(lines))
-            if heading_at(index, start_item, title_word)
-        ]
-        if not starts:
-            raise RoleWorkflowError(f"Could not find the 10-K {label} heading.")
-        candidates: list[tuple[int, int]] = []
-        for possible_start in starts:
-            possible_ends = [
-                index
-                for index in range(possible_start + 1, len(lines))
-                if heading_at(index, end_item)
-            ]
-            if possible_ends:
-                candidates.append((possible_start, possible_ends[0]))
-        if not candidates:
-            raise RoleWorkflowError(f"Could not find the end of the 10-K {label} section.")
-        start, end = max(candidates, key=lambda pair: pair[1] - pair[0])
-        numbered = "\n".join(
-            f"L{index + 1}: {lines[index]}" for index in range(start, end)
+    starts = [
+        index
+        for index in range(len(lines))
+        if heading_at(index, start_item, title_word)
+    ]
+    if not starts:
+        raise RoleWorkflowError(f"Could not find the {form} {label} heading.")
+    candidates: list[tuple[int, int]] = []
+    for possible_start in starts:
+        possible_end = next(
+            (index for index in range(possible_start + 1, len(lines)) if heading_at(index, end_item)),
+            None,
         )
-        return {
-            "label": label,
-            "line_start": start + 1,
-            "line_end": end,
-            "text": numbered,
-        }
-
+        if possible_end is not None:
+            candidates.append((possible_start, possible_end))
+    if not candidates:
+        raise RoleWorkflowError(f"Could not find the end of the {form} {label} section.")
+    start, end = max(candidates, key=lambda pair: pair[1] - pair[0])
     return {
-        "business": section("1", "business", "1A", "Business"),
-        "md_and_a": section("7", "management", "7A", "MD&A"),
+        "label": label,
+        "line_start": start + 1,
+        "line_end": end,
+        "text": "\n".join(f"L{index + 1}: {lines[index]}" for index in range(start, end)),
     }
+
+
+def extract_ten_k_sections(text: str) -> dict[str, dict[str, Any]]:
+    """Extract Item 1 and Item 7 while preserving full-document line numbers."""
+    lines = text.splitlines()
+    return {
+        "business": _filing_item_section(lines, "10-K", "1", "business", "1A", "Business"),
+        "md_and_a": _filing_item_section(lines, "10-K", "7", "management", "7A", "MD&A"),
+    }
+
+
+def primary_filing_sections(text: str, form: str) -> dict[str, dict[str, Any]]:
+    """Supply one copy of a quarterly filing section for the analyst prompts."""
+    if form == "10-K":
+        sections = extract_ten_k_sections(text)
+        return {"business_section": sections["business"], "md_and_a_section": sections["md_and_a"]}
+    lines = text.splitlines()
+    try:
+        section = _filing_item_section(lines, "10-Q", "2", "management", "3", "MD&A")
+    except RoleWorkflowError:
+        section = {
+            "label": "Full 10-Q filing; use only explicitly reported periods and facts.",
+            "line_start": 1,
+            "line_end": len(lines),
+            "text": number_document_lines(text),
+        }
+    return {"md_and_a_section": section}
 
 
 def number_document_lines(text: str) -> str:
@@ -698,6 +928,7 @@ def compile_report_markdown(
     run_started: datetime,
 ) -> str:
     """Put the filing list and run time on the required first two lines."""
+    exhibit = filings.get("release_exhibit_number", "99.1")
     if "primary_form" in filings:
         selection = filings.get("filing_selection", {})
         first_line = (
@@ -706,14 +937,14 @@ def compile_report_markdown(
             f"filed {selection.get('filing_date', 'not established')}; "
             f"period {selection.get('period', 'not established')}; "
             f"selected because {selection.get('reason', 'not established')}); "
-            f"8-K Item 2.02 and Exhibit 99.1 (accession {filings['8-K']})"
+            f"8-K Item 2.02 and Exhibit {exhibit} (accession {filings['8-K']})"
         )
     else:
         first_line = (
             "Filings read: "
             f"10-K (accession {filings['10-K']}); "
             f"10-Q (accession {filings['10-Q']}); "
-            f"8-K Item 2.02 and Exhibit 99.1 (accession {filings['8-K']})"
+            f"8-K Item 2.02 and Exhibit {exhibit} (accession {filings['8-K']})"
         )
     second_line = f"Run time: {run_started.isoformat(timespec='seconds')}"
     sections = (
@@ -750,16 +981,6 @@ def run_four_role_workflow(
     primary_form: str = "10-K",
 ) -> Path:
     """Run all four roles, permit one correction pass, and save the report."""
-    if primary_form == "10-K":
-        sections = extract_ten_k_sections(ten_k_text)
-    else:
-        section = {
-            "label": "Full 10-Q filing; use only explicitly reported periods and facts.",
-            "line_start": 1,
-            "line_end": len(ten_k_text.splitlines()),
-            "text": number_document_lines(ten_k_text),
-        }
-        sections = {"business": section, "md_and_a": section}
     research_request = {
         "task": (
             "Analyze the business model, competitive position, catalysts, and "
@@ -769,8 +990,7 @@ def run_four_role_workflow(
             "primary_filing": {
                 "form": primary_form,
                 "accession_number": filings.get("primary_accession", filings.get("10-K", "not established")),
-                "business_section": sections["business"],
-                "md_and_a_section": sections["md_and_a"],
+                **primary_filing_sections(ten_k_text, primary_form),
             },
             "earnings_release": {
                 "accession_number": filings["8-K"],

@@ -6,7 +6,7 @@ The desk uses a file-based pipeline from the seeker to the deterministic pick, f
 
 The Three Musketeers own a factor-check feature that fixes each factor’s definition, direction, weight, point rule, and evaluation window before any return is observed, records every comparison it runs, and reports the resulting hit rate without changing the rules after seeing the outcomes.
 
-## Checkpoint 3: one-desk run
+## Run the desk
 
 Use Python 3.10 through 3.13. Install the locked environment:
 
@@ -14,7 +14,28 @@ Use Python 3.10 through 3.13. Install the locked environment:
 uv sync --project equity_research_team --locked
 ```
 
-Create an ignored local `.env` with `API_KEY`, `FINANCIAL_DATASETS_API_KEY`, and `SEC_USER_AGENT`. `API_KEY` is only for OpenAI model and Verifier calls. `FINANCIAL_DATASETS_API_KEY` is only for the financialdatasets.ai `X-API-KEY` header. `SEC_USER_AGENT` is only for SEC requests. Check presence without displaying values with `python check_env.py`.
+Copy `.env.example` to a local `.env` in the repository root. Set `FINANCIAL_DATASETS_API_KEY` for prices and volumes and `SEC_USER_AGENT` to your name and contact email for EDGAR.
+
+The team runs the desk with Purdue GenAI Studio. Copy your own Purdue API key from **Settings → Account → API Keys**, then set these two values in `.env`. [Purdue GenAI API documentation](https://docs.rcac.purdue.edu/services/genai/api/)
+
+```dotenv
+AI_PROVIDER=purdue
+GENAI_API_KEY=your_purdue_genai_api_key
+```
+
+Purdue defaults to `gpt-oss:120b`. Set `GENAI_MODEL` to select another vLLM model available to your account. [Purdue hosted models](https://docs.rcac.purdue.edu/services/genai/models/)
+
+The desk also supports OpenAI with `AI_PROVIDER=openai` and `API_KEY`, or Google's Gemini API with `AI_PROVIDER=gemini` and `GEMINI_API_KEY`. Gemini defaults to `gemini-3.1-flash-lite` and supports a `GEMINI_MODEL` override. OpenAI is the default when `AI_PROVIDER` is absent.
+
+Run `python3 check_env.py` to check configuration. The selected provider runs the analyst roles, Verifier, and investor persona. The live-run log shows the provider and model.
+
+Start the web desk from the repository root:
+
+```bash
+uv run --project equity_research_team --locked page
+```
+
+Keep that terminal open and visit [the local desk](http://127.0.0.1:8000/). Enter a ticker such as `AAPL` and click **Run joined desk**. Enter `SCREEN` to run the spinoff screen. For saved NVDA or WMT fallback evidence, **Open saved fallback** loads the saved files offline and displays a fallback notice.
 
 Run tests without credentials or network access:
 
@@ -37,7 +58,7 @@ Replay a saved run without network access:
 uv run --project equity_research_team --locked python one_desk.py replay runs/desk/DESK_<timestamp>
 ```
 
-Replay writes `replay/final_report.md` and `replay/replay_proof.json`, including the content comparison and network-call count. Start the Lab 05 web page with `cd equity_research_team && uv run page`. Enter a ticker or `SCREEN`; **Run joined desk** keeps the normal joined command path. For saved NVDA or WMT failures, **Open saved fallback** reads the saved fallback report and worksheet only, makes no network or model call, and displays a prominent fallback warning. A fallback is not a verified joined report or recommendation. The UI tests do not need credentials.
+Replay writes `replay/final_report.md` and `replay/replay_proof.json`, including the content comparison and network-call count. The webpage and terminal both start the same joined desk command.
 
 The join statement above describes pipeline and guard joins: the seeker writes the registry for the deterministic picker, the agent team writes its run files for the worksheet, and the assembler quotes the guarded worksheet. The factor-check feature is a separate fixed-file evaluation and never changes production factor rules.
 
@@ -47,7 +68,9 @@ Roles:
 - Ansh — Verification and evidence lead: checks report claims against SEC filings, runs the clean and seeded-error verification tests, and records the resulting marks.
 - Krishmi — Seeker and valuation lead: manages the factor definitions and spinoff screen, runs the investor worksheet, and documents the valuation assumptions and results.
 
-Limitations: Lab 06 has no ranked names. The prospective factor-check has zero comparisons and does not validate the factor. The Costco WRDS / CRSP eight-event analysis is complete, but the subscribed CIZ snapshot ends on December 31, 2025 and cannot measure the three 2026 SEC events. NVDA, WMT, and webpage limitation: Completing the NVDA and WMT live joined runs and displaying a successful live joined report through the webpage requires a funded OpenAI API key. The team does not currently have access to a funded key. The available key returned HTTP 429 `credit_balance_exhausted`, so the Investment Advisor and later stages did not finish. Saved fallback reports, worksheets, and the offline webpage display document the available evidence and failure boundary, but they are not successful live joined-model outputs. The corrected MSGR worksheet uses the matching annual Form 10 basis; it does not annualize the pre-spin 10-Q. The timing-corrected SCREEN run completed with no ranked name. Ansh’s Lab 06 review and Krishmi’s two manual worksheet recomputations are complete. Ansh’s MATW review and the genuine outside-team review remain missing. MATW pre-reaction-view limitation: The team did not capture a timestamped MATW investment view before the market reaction. That evidence does not exist and cannot be recreated retroactively. No pre-reaction view is claimed. The saved record establishes only the filing time, report-commit time, and that the report was committed within 24 hours. See [Checkpoint 3 evidence](CHECKPOINT3_SUBMISSION.md).
+Local Purdue GenAI runs for AAPL, WMT, and MSGR produced joined reports and passed the worksheet checks. The Verifier still flagged some claims as wrong or unsupported. MSGR used the matching annual Form 10 basis for its valuation. The saved screen has no ranked names, and the prospective factor check has zero completed comparisons.
+
+The earlier OpenAI quota failures and saved fallbacks remain part of the [Checkpoint 3 evidence](CHECKPOINT3_SUBMISSION.md). Ansh’s [MATW review](MATW_REVIEW_ANSH_COMPLETED.md) records that the report was committed within 24 hours of filing. The pre-reaction view time was uncaptured. The Costco WRDS/CRSP analysis covers eight events through the subscribed data cutoff of December 31, 2025.
 
 ## Secret handling
 
@@ -67,10 +90,7 @@ library.
 
 ## Seven-step SEC desk and four research roles
 
-Install the dependencies and put `API_KEY`, `FINANCIAL_DATASETS_API_KEY`, and
-`SEC_USER_AGENT` in the local `.env` file. `API_KEY` is only for OpenAI model
-and Verifier calls. `FINANCIAL_DATASETS_API_KEY` is only for financial market
-data from `https://api.financialdatasets.ai`. The complete desk runs seven
+Install the dependencies and configure the local `.env` as shown above. The complete desk runs seven
 deterministic SEC-data steps. It then runs four separate model roles based on
 Francis and Zhang (2026), Figure 1: Research Analyst, Financial Analyst,
 Investment Advisor, and Strategy Manager.
@@ -81,7 +101,7 @@ Run the desk with one primary ticker, one or more peer tickers, and the current 
 python equity_research_data.py TICKER --peers PEER1 PEER2 PEER3 --price 123.45
 ```
 
-The default model is `gpt-6-astra`. To use another model that supports Structured Outputs, add `--model MODEL_NAME`.
+The default models are `gpt-6-astra` for OpenAI, `gemini-3.1-flash-lite` for Gemini, and `gpt-oss:120b` for Purdue GenAI. To pick another model that supports structured output from your selected provider, add `--model MODEL_NAME`.
 
 Each role receives one JSON object with `task`, `context`, and `expected_output`. The Financial Analyst receives deterministic arithmetic from the Python calculator and can request one additional calculator pass. The Strategy Manager checks the five required report parts, returns each failing part to its responsible role no more than once, and saves `equity_research_report.md` in the timestamped run folder.
 

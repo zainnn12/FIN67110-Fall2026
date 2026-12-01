@@ -470,6 +470,15 @@ def _filing_candidates(
     filing_texts: Mapping[str, str], accession_number: str, source_text: str
 ) -> list[tuple[str, str]]:
     compact = accession_number.replace("-", "")
+    lowered = source_text.casefold()
+    exhibit = re.search(r"\bexhibit\s+(99(?:\.0?1)?)(?![\w]|\.\d)", lowered)
+    if exhibit or "earnings release" in lowered:
+        numbers = (exhibit.group(1).replace(".01", ".1"),) if exhibit else ("99", "99.1")
+        prefixes = tuple(f"8-K_EX-{number}_" for number in numbers)
+        return [
+            (name, text) for name, text in filing_texts.items()
+            if name.startswith(prefixes) and (not compact or compact in name)
+        ]
     candidates = [
         (name, text)
         for name, text in filing_texts.items()
@@ -477,11 +486,8 @@ def _filing_candidates(
     ]
     if candidates:
         return candidates
-    lowered = source_text.casefold()
     prefixes = []
-    if "earnings release" in lowered or "exhibit 99.1" in lowered:
-        prefixes = ["8-K_EX-99.1"]
-    elif "10-k" in lowered:
+    if "10-k" in lowered:
         prefixes = ["10-K_"]
     elif "10-q" in lowered:
         prefixes = ["10-Q_"]

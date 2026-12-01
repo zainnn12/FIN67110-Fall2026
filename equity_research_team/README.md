@@ -57,8 +57,11 @@ Generate the graph without opening a browser:
 UV_CACHE_DIR=/tmp/equity-research-team-uv-cache uv run plot
 ```
 
-The commands read `API_KEY` and `SEC_USER_AGENT` from `../.env`. Do not put a
-secret in this project or commit a `.env` file.
+The commands read the provider credentials and `SEC_USER_AGENT` from `../.env`.
+Use `API_KEY` for OpenAI, `AI_PROVIDER=gemini` and `GEMINI_API_KEY` for
+Gemini, or `AI_PROVIDER=purdue` and `GENAI_API_KEY` for Purdue GenAI Studio.
+The same provider handles the role and Verifier calls. Keep the `.env` file
+local and use `.env.example` for shared configuration templates.
 
 ## Verifier boundary
 

@@ -11,8 +11,6 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Sequence
 
-from dotenv import dotenv_values
-
 # Keep CrewAI's local storage inside this generated project. This must be set
 # before importing crewai through team_flow.
 _PROJECT_STORAGE = Path(__file__).resolve().parents[2] / ".crewai"
@@ -36,7 +34,7 @@ from equity_research_data import (  # noqa: E402
     normalize_peer_arguments,
     read_sec_user_agent,
 )
-from research_roles import DEFAULT_OPENAI_MODEL, OpenAIRoleClient  # noqa: E402
+from research_roles import build_role_client  # noqa: E402
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -60,20 +58,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--model",
-        default=DEFAULT_OPENAI_MODEL,
-        help=f"OpenAI model for all role calls (default: {DEFAULT_OPENAI_MODEL})",
+        help="Override the model for the provider selected in the repository .env",
     )
     parser.add_argument("--run-root", type=Path, help="Directory where timestamped run folders are created")
     parser.add_argument("--spinoff-date", help="Distribution date used to select the first later primary 10-Q or 10-K")
     return parser
-
-
-def _api_key() -> str:
-    values = dotenv_values(WORKSPACE_DIR / ".env")
-    value = values.get("API_KEY")
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"API_KEY is missing from {WORKSPACE_DIR / '.env'}.")
-    return value.strip()
 
 
 def _saved_run_paths(path: Path) -> tuple[Path, Path]:
@@ -88,7 +77,8 @@ def _saved_run_paths(path: Path) -> tuple[Path, Path]:
 
 def run(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    role_client = OpenAIRoleClient(api_key=_api_key(), model=args.model)
+    role_client = build_role_client(WORKSPACE_DIR, args.model)
+    print(f"Model provider: {role_client.provider} ({role_client.model})")
 
     if args.verify_only is not None:
         run_dir, report_path = _saved_run_paths(args.verify_only)
@@ -122,7 +112,7 @@ def run(argv: Sequence[str] | None = None) -> int:
             "ticker": args.ticker.upper(),
             "peers": peers,
             "price": str(args.price) if args.price is not None else "",
-            "model": args.model,
+            "model": role_client.model,
         }
     )
     return 0
