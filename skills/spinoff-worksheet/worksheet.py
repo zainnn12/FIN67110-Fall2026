@@ -26,6 +26,11 @@ FORM10_EXTRACTION_SPECS = {
         "depreciation_and_amortization": (1781, "Depreciation and amortization", -1, "Pro forma depreciation and amortization", "USD"),
         "property_additions": (5108, "Capital expenditures", 0, "Historical capital expenditures for the matching fiscal year", "USD"),
         "diluted_shares": (1797, "Diluted", -1, "Pro forma diluted weighted-average shares", "shares"),
+    },
+    # Stand-alone cost (dis-synergy) rows: first table value is historical carve-out, last is pro forma.
+    "cost_lines":{
+        "selling_general_and_administrative": (1777, "Selling, general and administrative expenses", "Selling, general and administrative expenses"),
+        "direct_operating_expenses": (1775, "Direct operating expenses", "Direct operating expenses"),
     }},
 }
 
@@ -106,7 +111,16 @@ def parse_form10_comparable_annual_pro_forma(path: Path, *, accession: str | Non
                        "accn":saved_accession,"form":extraction["form"],"source_line":line_no,
                        "source_path":source_path,"source_unit":"USD thousands" if unit=="USD" else "shares in thousands"},
         }
-    return {"facts":facts,"accession":saved_accession,"form":extraction["form"],
+    standalone_costs={}
+    for key,(line_no,label,description) in extraction.get("cost_lines",{}).items():
+        quote=saved_line(line_no,label)
+        values=_table_numbers(quote)
+        if len(values) < 2: raise ValueError(f"Saved Form 10 line {line_no} lacks historical and pro forma values.")
+        historical,pro_forma=values[0]*1_000,values[-1]*1_000
+        standalone_costs[key]={"label":description,"historical_usd":historical,"pro_forma_usd":pro_forma,
+                               "standalone_change_usd":pro_forma-historical,"source_path":source_path,
+                               "source_line":line_no,"source_quote":quote}
+    return {"facts":facts,"standalone_costs":standalone_costs,"accession":saved_accession,"form":extraction["form"],
             "period_start":start.isoformat(),"period_end":end.isoformat(),
             "source_path":source_path,"source_units":"USD thousands, except shares in thousands"}
 
@@ -142,6 +156,32 @@ def aligned_owner_cash_flow(data):
         base_usd=income+da-abs(capex)
         return base_usd,vals,f"aligned {basis} figures"
     return None, vals, "not computed: "+"; ".join(errors)
+
+def standalone_cost_summary(parsed_form10):
+    """Dis-synergy check: pro forma minus historical carve-out costs from the same Form 10 table.
+
+    Positive numbers mean the company expects to spend more on its own than it did inside the parent.
+    The pro forma net income used for owner cash flow already includes these costs, so this is shown
+    as disclosure and is never subtracted a second time.
+    """
+    rows=(parsed_form10 or {}).get("standalone_costs") or {}
+    if not rows: return None
+    million=Decimal(1_000_000)
+    shares=((parsed_form10.get("facts") or {}).get("diluted_shares") or {}).get("current",{}).get("val")
+    lines={}
+    for key,row in rows.items():
+        lines[key]={**row,"historical_usd_millions":decimal_text(Decimal(row["historical_usd"])/million),
+                    "pro_forma_usd_millions":decimal_text(Decimal(row["pro_forma_usd"])/million),
+                    "standalone_change_usd_millions":decimal_text(Decimal(row["standalone_change_usd"])/million)}
+    total=sum(Decimal(row["standalone_change_usd"]) for row in rows.values())
+    summary={"lines":lines,"total_standalone_change_usd":str(total),
+             "total_standalone_change_usd_millions":decimal_text(total/million),
+             "already_in_pro_forma_net_income":True,
+             "accession":parsed_form10.get("accession"),
+             "period_start":parsed_form10.get("period_start"),"period_end":parsed_form10.get("period_end")}
+    if shares:
+        summary["pre_tax_change_per_share_usd"]=decimal_text(money(total/Decimal(shares)))
+    return summary
 
 def source_texts(run_dir):
     return [p.read_text(errors="replace") for p in run_dir.glob("*.txt") if p.is_file()]
@@ -187,6 +227,7 @@ def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None,
               "view": "Not computed", "conviction": "Not computed", "inputs": {}, "source_evidence": []}
     if parsed_form10:
         result["source_evidence"].append(parsed_form10["source_path"])
+        result["standalone_costs"]=standalone_cost_summary(parsed_form10)
         result["correction_note"]="The original saved worksheet did not identify the available comparable annual Form 10 inputs. This regenerated worksheet corrects that selector result; it does not annualize the pre-spin 10-Q."
     for key, (value, item, point) in vals.items():
         result["inputs"][key] = {"value": str(value) if value is not None else None, "tag": item.get("tag"), "unit":item.get("unit"), "source_unit":item.get("source_unit"), "period_start": point.get("start"), "period_end": point.get("end"), "accession": point.get("accn"), "form": point.get("form"), "source_path":item.get("source_path") or point.get("source_path"), "source_line":item.get("source_line") or point.get("source_line"), "source_quote":item.get("source_quote")}
@@ -433,6 +474,15 @@ def format_output(result, persona):
                       f"Depreciation and amortization: {int(Decimal(da['value'])):,} USD; {da['source_path']}, saved-text line {da['source_line']}.",
                       f"Capital expenditures: {int(Decimal(capex['value'])):,} USD; {capex['source_path']}, saved-text line {capex['source_line']}; the owner-cash-flow subtraction uses its absolute value.",
                       f"Pro forma diluted weighted-average shares: {int(Decimal(shares['value'])):,}; {shares['source_path']}, saved-text line {shares['source_line']}."])
+    costs=result.get("standalone_costs")
+    if costs:
+        lines.extend(["", "Stand-alone cost check (dis-synergy)", "",
+                      "The Form 10 pro forma table shows what the business cost inside the parent (historical) and what it expects to cost on its own (pro forma). Pro forma minus historical is the stand-alone cost change."])
+        for row in costs["lines"].values():
+            lines.append(f"{row['label']}: historical {int(row['historical_usd']):,} USD; pro forma {int(row['pro_forma_usd']):,} USD; change {int(row['standalone_change_usd']):,} USD; {row['source_path']}, saved-text line {row['source_line']}.")
+        lines.append(f"Total stand-alone cost change: {costs['total_standalone_change_usd_millions']} USD millions per year before tax"
+                     + (f", or {costs['pre_tax_change_per_share_usd']} USD per diluted share." if costs.get("pre_tax_change_per_share_usd") else "."))
+        lines.append("These costs are already inside the pro forma net loss used for owner cash flow, so the worksheet does not subtract them again.")
     lines.extend(["", "Owner cash flow formula: after-tax earnings + depreciation and amortization − capital expenditures."])
     if result.get("base_owner_cash_flow_usd_millions") is not None and inputs.get("net_income"):
         lines.append(f"Owner cash flow arithmetic: {Decimal(inputs['net_income']['value'])/Decimal(1_000_000)} + {Decimal(inputs['depreciation_and_amortization']['value'])/Decimal(1_000_000)} − {abs(Decimal(inputs['property_additions']['value']))/Decimal(1_000_000)} = {result['base_owner_cash_flow_usd_millions']} USD millions.")

@@ -156,3 +156,31 @@ def test_persona_call_occurs_once_and_liquidity_uses_saved_volume(tmp_path):
     calculate_liquidity(result,tmp_path)
     assert len(rows)==2
     assert Decimal(result["median_daily_dollar_volume_usd"])==Decimal("1500")
+
+
+def test_msgr_form10_standalone_cost_change_is_pro_forma_minus_historical():
+    evidence=ROOT/"runs"/"lab07"/"MSGR_evidence"/"Form10_0001193125-26-409182_information.txt"
+    parsed=parse_form10_comparable_annual_pro_forma(evidence,accession="0001193125-26-409182")
+    sga=parsed["standalone_costs"]["selling_general_and_administrative"]
+    assert (sga["historical_usd"], sga["pro_forma_usd"], sga["standalone_change_usd"]) == (101_557_000, 106_365_000, 4_808_000)
+    assert sga["source_line"] == 1777
+    direct=parsed["standalone_costs"]["direct_operating_expenses"]
+    assert direct["standalone_change_usd"] == 30_000
+    run=ROOT/"runs"/"desk"/"DESK_2026-11-22_13-31-53-865623"/"agent"/"MSG_Rangers_Corp_2026-11-22_13-31-54-793145"
+    result=assemble(run,"MSGR",form10_evidence=evidence,form10_accession="0001193125-26-409182")
+    costs=result["standalone_costs"]
+    assert Decimal(costs["total_standalone_change_usd_millions"]) == Decimal("4.838")
+    assert Decimal(costs["pre_tax_change_per_share_usd"]) == Decimal("0.40")
+    # Already in pro forma earnings: owner cash flow is unchanged.
+    assert Decimal(result["base_owner_cash_flow_usd_millions"]) == Decimal("-25.087")
+    text=format_output(result,{"analysis":"x","insight":"y"})
+    assert "Stand-alone cost check (dis-synergy)" in text
+    assert "change 4,808,000 USD" in text
+
+def test_standalone_cost_parser_fails_closed_when_row_moves(tmp_path):
+    evidence=ROOT/"runs"/"lab07"/"MSGR_evidence"/"Form10_0001193125-26-409182_information.txt"
+    lines=evidence.read_text().splitlines()
+    lines[1776]="Moved row"
+    moved=tmp_path/evidence.name; moved.write_text("\n".join(lines)+"\n")
+    with pytest.raises(ValueError, match="1777"):
+        parse_form10_comparable_annual_pro_forma(moved)
