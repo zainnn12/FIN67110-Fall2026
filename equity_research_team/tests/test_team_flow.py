@@ -302,6 +302,42 @@ def test_missing_insight_sends_part_back_once(tmp_path):
     assert Path(flow.state.report_path).read_text().count("Insight:") == 3
 
 
+def test_manager_routes_mislabeled_recommendation_feedback_to_owning_sections(tmp_path):
+    sections = {
+        "Research Analyst": "Overview",
+        "Financial Analyst": "Valuation Insights",
+        "Investment Advisor": "Investment Recommendation",
+    }
+
+    class MisroutedInsightClient(StubRoleClient):
+        def call(self, **kwargs):
+            role = kwargs["role"]
+            output = super().call(**kwargs)
+            if role == "Strategy Manager":
+                output["failures"] = [
+                    {
+                        "part": "Investment Recommendation",
+                        "responsible_role": analyst,
+                        "problem": "The Insight line cites the wrong filing lines.",
+                        "required_correction": "Use the exact quote and line numbers.",
+                    }
+                    for analyst in sections
+                ]
+            if kwargs["schema_name"].endswith("_correction"):
+                complaints = kwargs["request"]["context"]["manager_feedback"]
+                assert {item["part"] for item in complaints} == {sections[role]}
+            return output
+
+    desk = DummyDesk(tmp_path / "run")
+    client = MisroutedInsightClient()
+    flow = EquityResearchTeamFlow(desk=desk, role_client=client)
+    verified = Path(flow.kickoff(inputs={"ticker": "TEST", "model": "stub"}))
+
+    assert verified.is_file()
+    assert client.calls[-1][0] == "Verifier"
+    assert all(flow.state.role_call_counts[role] == 2 for role in sections)
+
+
 def test_first_paragraph_restatement_fails_insight_check(tmp_path):
     desk = DummyDesk(tmp_path / "run")
     first_paragraph = (

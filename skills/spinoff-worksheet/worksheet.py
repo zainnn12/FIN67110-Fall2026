@@ -29,6 +29,15 @@ FORM10_EXTRACTION_SPECS = {
     }},
 }
 
+def low_case_equity(cash_flow, assumptions=None):
+    case = assumptions if assumptions is not None else CONFIG["low_case"]
+    haircut, growth, required = (Decimal(case[key]) for key in ("haircut", "growth_rate", "required_return"))
+    if not all(value.is_finite() for value in (haircut, growth, required)):
+        raise ValueError("Low-case assumptions must be finite.")
+    if not 0 <= haircut < 1 or not required > max(growth, 0):
+        raise ValueError("Require a haircut from 0 to less than 1 and a positive return above growth.")
+    return max(Decimal(0), cash_flow * (1 - haircut)) / (required - growth)
+
 def money(value): return Decimal(str(value)).quantize(Q, rounding=ROUND_HALF_UP)
 def decimal_text(value): return format(Decimal(value),"f")
 def fact_value(facts, key):
@@ -137,10 +146,16 @@ def aligned_owner_cash_flow(data):
 def source_texts(run_dir):
     return [p.read_text(errors="replace") for p in run_dir.glob("*.txt") if p.is_file()]
 
-def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None, form10_accession: str | None = None):
+def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None, form10_accession: str | None = None, distribution_date: str | None = None):
     facts_path = run_dir / "facts.json"
     if not facts_path.is_file(): raise ValueError(f"Missing saved facts.json in {run_dir}")
     data = json.loads(facts_path.read_text())
+    if distribution_date and not data.get("reported_after_spin_ttm") and not data.get("worksheet_basis"):
+        earnings = (data.get("facts", {}).get("net_income") or {}).get("current") or {}
+        start = earnings.get("start")
+        if start and date.fromisoformat(start) > date.fromisoformat(distribution_date):
+            # The existing matcher still requires a full year and one filing for all inputs.
+            data["reported_after_spin_ttm"] = data.get("facts", {})
     parsed_form10=None
     if form10_evidence is not None:
         parsed_form10=parse_form10_comparable_annual_pro_forma(form10_evidence,accession=form10_accession)
@@ -149,6 +164,8 @@ def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None,
     base_usd, vals, basis = aligned_owner_cash_flow(data)
     if not vals:
         vals = {key: (None, {}, {}) for key in ("net_income", "depreciation_and_amortization", "property_additions", "diluted_shares")}
+    if vals["diluted_shares"][0] is None:
+        vals["diluted_shares"] = fact_value(data.get("facts", {}), "diluted_shares")
     shares = vals["diluted_shares"][0]
     price = None
     candidates = []
@@ -177,7 +194,7 @@ def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None,
         base_m = base_usd / Decimal(1_000_000)
         shares_m = shares / Decimal(1_000_000)
         income=vals["net_income"][0]; da=vals["depreciation_and_amortization"][0]; capex=vals["property_additions"][0]
-        low_eq = max(Decimal(0), base_m * Decimal("0.80")) / (Decimal("0.12") - Decimal("0"))
+        low_eq = low_case_equity(base_m)
         mid_eq = max(Decimal(0), base_m) * Decimal("1.02") / (Decimal("0.10") - Decimal("0.02"))
         result.update({"base_owner_cash_flow_usd_millions": decimal_text(base_m), "owner_cash_flow_calculation_usd_millions":f"{decimal_text(income/Decimal(1_000_000))} + {decimal_text(da/Decimal(1_000_000))} - {decimal_text(abs(capex)/Decimal(1_000_000))} = {decimal_text(base_m)}", "period": vals["net_income"][2].get("start")+" to "+vals["net_income"][2].get("end"), "diluted_shares_millions": decimal_text(shares_m), "low_equity_value_usd_millions": decimal_text(low_eq), "mid_equity_value_usd_millions": decimal_text(mid_eq), "low_value_per_share_usd":decimal_text(low_eq/shares_m), "mid_value_per_share_usd":decimal_text(mid_eq/shares_m)})
         if price is not None:
@@ -435,9 +452,10 @@ def format_output(result, persona):
 def main():
     p=argparse.ArgumentParser(); p.add_argument("run_dir",type=Path); p.add_argument("ticker")
     p.add_argument("--form10-evidence",type=Path); p.add_argument("--form10-accession")
+    p.add_argument("--distribution-date")
     p.add_argument("--offline",action="store_true",help="Use only saved close and persona evidence; make no API calls.")
     a=p.parse_args()
-    run_dir=a.run_dir.resolve(); result=assemble(run_dir,a.ticker,form10_evidence=a.form10_evidence,form10_accession=a.form10_accession)
+    run_dir=a.run_dir.resolve(); result=assemble(run_dir,a.ticker,form10_evidence=a.form10_evidence,form10_accession=a.form10_accession,distribution_date=a.distribution_date)
     if a.offline:
         apply_saved_market_data(result,run_dir)
     else:

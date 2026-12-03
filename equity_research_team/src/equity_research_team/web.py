@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +37,8 @@ class RunInput:
     ticker: str
     peers: str = ""
     price: str = ""
+    saved: bool = False
+    registry: Path | None = None
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> "RunInput":
@@ -65,7 +67,7 @@ class RunInput:
             if not price.is_finite() or price <= 0:
                 raise ValueError("Price must be greater than 0.")
             price_text = str(price)
-        return cls(ticker=ticker, peers=peers, price=price_text)
+        return cls(ticker=ticker, peers=peers, price=price_text, saved=payload.get("saved") is True)
 
 
 @dataclass
@@ -83,7 +85,21 @@ _lock = threading.Lock()
 
 
 def build_command(run_input: RunInput) -> list[str]:
-    return [sys.executable, "-u", str(ONE_DESK), "run", run_input.ticker]
+    command = [sys.executable, "-u", str(ONE_DESK), "run", run_input.ticker]
+    if run_input.registry:
+        command.extend(["--registry", str(run_input.registry)])
+    if run_input.saved:
+        if run_input.ticker == "SCREEN":
+            command.append("--saved-screen")
+        elif run_input.ticker in {"MSGR", "AAPL"}:
+            variable = f"EQUITY_DESK_SAVED_{run_input.ticker}"
+            path = os.environ.get(variable)
+            if not path:
+                raise ValueError(f"Set {variable} to the saved team folder before starting the page.")
+            command.extend(["--saved-team", str(Path(path).resolve())])
+        else:
+            raise ValueError("Saved joined evidence is available for SCREEN and configured MSGR or AAPL runs.")
+    return command
 
 
 def build_environment(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -110,6 +126,7 @@ def _save_ui_evidence(record: RunRecord, run_input: RunInput) -> None:
             "ticker": run_input.ticker,
             "peers": run_input.peers.split(",") if run_input.peers else [],
             "price": run_input.price or None,
+            "saved": run_input.saved,
         },
         "status": record.status,
         "node_order": [
@@ -234,6 +251,8 @@ def _run_team(run_id: str, run_input: RunInput) -> None:
         if final_path is None or not final_path.is_file():
             raise RuntimeError("The run ended without a saved final report.")
         record.report = final_path.read_text(encoding="utf-8")
+        run_dir = final_path.parent
+        display = tracker_display(run_dir)
         record.status = "complete"
         _emit(
             record,
@@ -241,12 +260,26 @@ def _run_team(run_id: str, run_input: RunInput) -> None:
             status="complete",
             report_path=record.report_path,
             report=record.report,
+            saved=run_input.saved,
+            **display,
         )
         _save_ui_evidence(record, run_input)
     except Exception as exc:  # The exact process output is already in the event log.
         record.status = "failed"
         _emit(record, "error", status="failed", message=str(exc))
         _save_ui_evidence(record, run_input)
+
+
+def tracker_display(run_dir: Path) -> dict:
+    from one_desk import read_json
+
+    tracker = read_json(run_dir / "decision_tracker.json")
+    candidates = read_json(run_dir / "screen_next_checks.json", [])
+    return {
+        "tracker": tracker,
+        "candidates": candidates,
+        "scenario": read_json(run_dir / "hypothetical_scenario.json"),
+    }
 
 
 class PageHandler(BaseHTTPRequestHandler):
@@ -292,6 +325,10 @@ class PageHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         path = urlparse(self.path).path
+        action = re.fullmatch(r"/api/runs/([a-f0-9]{32})/(scenario|replay)", path)
+        if action:
+            self._tracker_action(*action.groups())
+            return
         if path not in {"/api/runs", "/api/fallbacks"}:
             self._send_json({"detail": "Not found."}, HTTPStatus.NOT_FOUND)
             return
@@ -303,6 +340,19 @@ class PageHandler(BaseHTTPRequestHandler):
             if not isinstance(payload, Mapping):
                 raise ValueError("The request body must be a JSON object.")
             run_input = RunInput.from_payload(payload)
+            screen_id = payload.get("screen_run_id")
+            if screen_id:
+                from one_desk import read_json
+                with _lock:
+                    screen_run = _runs.get(str(screen_id))
+                if screen_run is None or screen_run.status != "complete":
+                    raise ValueError("Open a completed screen before researching its candidates.")
+                folder = Path(screen_run.run_dir)
+                candidates = read_json(folder / "screen_next_checks.json", [])
+                if not any(row["ticker"] == run_input.ticker for row in candidates):
+                    raise ValueError("The ticker is absent from this screen.")
+                manifest = read_json(folder / "run_manifest.json")
+                run_input = replace(run_input, registry=Path(manifest["registry_path"]))
         except (ValueError, json.JSONDecodeError) as exc:
             self._send_json({"detail": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
@@ -332,6 +382,39 @@ class PageHandler(BaseHTTPRequestHandler):
         self._send_json(
             {"run_id": run_id, "status": "queued"}, HTTPStatus.ACCEPTED
         )
+
+    def _tracker_action(self, run_id: str, action: str) -> None:
+        from one_desk import replay
+        from spinoff_tracker import scenario, save_json
+
+        with _lock:
+            record = _runs.get(run_id)
+            if record is None or record.status != "complete":
+                self._send_json({"detail": "Completed run not found."}, HTTPStatus.NOT_FOUND)
+                return
+            run_dir = Path(record.run_dir)
+        try:
+            if action == "replay":
+                if not replay(run_dir):
+                    raise ValueError("Offline replay differs from the saved report.")
+                self._send_json({"report": (run_dir / "replay" / "final_report.md").read_text(encoding="utf-8"),
+                                 **tracker_display(run_dir / "replay")})
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 1 <= length <= 1024:
+                raise ValueError("The scenario request has an invalid size.")
+            payload = json.loads(self.rfile.read(length))
+            decision = tracker_display(run_dir)["tracker"]
+            if decision is None or not isinstance(payload, dict):
+                raise ValueError("The scenario requires a decision tracker.")
+            result = scenario(decision, payload.get("increment"))
+            with _lock:
+                temporary = run_dir / ".hypothetical_scenario.tmp"
+                save_json(temporary, result)
+                temporary.replace(run_dir / "hypothetical_scenario.json")
+            self._send_json(result)
+        except (OSError, ValueError, ArithmeticError) as exc:
+            self._send_json({"detail": str(exc)}, HTTPStatus.BAD_REQUEST)
 
     def _stream_events(self, run_id: str) -> None:
         with _lock:

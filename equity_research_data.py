@@ -1158,7 +1158,7 @@ NON_GAAP_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 REVENUE_ROW_LABEL_RE = re.compile(
-    r"^(?:(?:total\s+)?(?:(?:net|operating)\s+)?"
+    r"^(?:(?:total\s+)?(?:(?:net(?:\s+operating)?|operating)\s+)?"
     r"(?:revenues?|sales)(?:\s*,\s*net)?|"
     r"total\s+service\s+revenues?\s+and\s+vehicle\s+sales)$",
     re.IGNORECASE,
@@ -1172,6 +1172,12 @@ RELEASE_NUMBER_CELL_RE = re.compile(
 )
 RELEASE_UNIT_RE = re.compile(
     r"\bin\s+(?P<scale>thousands?|millions?|billions?)\b",
+    re.IGNORECASE,
+)
+RELEASE_PERIOD_HEADING_RE = re.compile(
+    r"^(?:for\s+the\s+)?(?:(?P<quarter>three\s+months|(?:fiscal\s+)?quarters?)|"
+    r"(?:six|nine|twelve)\s+months|(?:fiscal\s+)?years?)"
+    r"(?:\s+and\s+[a-z\s]{1,35})?\s+ended\b",
     re.IGNORECASE,
 )
 RELEASE_EPS_SECTION_HEADING_RE = re.compile(
@@ -1251,8 +1257,17 @@ def _nearest_release_eps_section(
     return None
 
 
-def _release_context_score(lines: Sequence[str], index: int) -> int:
-    context = " ".join(lines[max(0, index - 40) : index]).casefold()
+def _release_context_score(lines: Sequence[str], index: int) -> int | None:
+    context_lines = lines[max(0, index - 40) : index]
+    period = next(
+        (match for line in reversed(context_lines)
+         if (match := RELEASE_PERIOD_HEADING_RE.match(line))),
+        None,
+    )
+    if period is not None and period.group("quarter") is None:
+        return None
+
+    context = " ".join(context_lines).casefold()
     score = 0
     if re.search(
         r"consolidated\s+statements?\s+of\s+"
@@ -1260,7 +1275,7 @@ def _release_context_score(lines: Sequence[str], index: int) -> int:
         context,
     ):
         score += 100
-    if re.search(r"\b(?:three\s+months|quarter)\s+ended\b", context):
+    if period is not None or re.search(r"\b(?:three\s+months|quarter)\s+ended\b", context):
         score += 20
     if re.search(r"\b(?:reconciliation|non[\s-]?gaap|adjusted\s+eps)\b", context):
         score -= 40
@@ -1296,7 +1311,10 @@ def _select_release_revenue(lines: Sequence[str]) -> ReleaseMetricPair | None:
         label_score = 40 if "revenue" in label_folded else 20
         if label_folded.startswith("total "):
             label_score += 20
-        score = _release_context_score(lines, index) + label_score
+        context_score = _release_context_score(lines, index)
+        if context_score is None:
+            continue
+        score = context_score + label_score
         candidates.append(
             (
                 score,
@@ -1338,6 +1356,8 @@ def _select_release_gaap_diluted_eps(
         if len(values) < 2:
             continue
         score = _release_context_score(lines, index)
+        if score is None:
+            continue
         if re.search(r"\bGAAP\b", label, re.IGNORECASE):
             score += 20
         if label_folded.startswith("diluted"):

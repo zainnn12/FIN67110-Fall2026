@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic one-desk pipeline and network-free replay."""
 from __future__ import annotations
-import argparse, hashlib, json, os, re, subprocess, sys, time
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, time
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -12,6 +12,10 @@ WORKSHEET=ROOT/"skills"/"spinoff-worksheet"/"worksheet.py"
 TEAM_PROJECT=ROOT/"equity_research_team"
 TEAM_SOURCE=TEAM_PROJECT/"src"
 sys.path.insert(0, str(WORKSHEET.parent))
+from spinoff_tracker import (audit_arrangements, build_decision, compare_trigger, format_decision,
+                             prior_decision, read_json, save_json, screen_candidates)
+
+DEFAULT_REGISTRY=ROOT/"lab06_runs/SEEKER_2026-11-20_22-29-06-302032/registry.json"
 EASTERN=ZoneInfo("America/New_York")
 
 class DeskRunError(RuntimeError): pass
@@ -77,11 +81,18 @@ def assemble_final(run_dir:Path,team_dir:Path|None,worksheet_path:Path|None,tick
         filing_items=json.loads((team_dir/"manifest.json").read_text()).get("documents",[])
     first="Filings read: "+("; ".join(f"{x.get('label','filing')} (accession {x.get('accession_number','not known')})" for x in filing_items) if filing_items else "none; no issuer filing was read")
     ticker = str(ticker or "not applicable")
-    lines=[first,"","# Joined desk report","",f"Ticker: {ticker.upper()}","", "## Spinoff screen", "not applicable" if spinoff is None else f"Registry record: {spinoff.get('company','not known')} ({ticker.upper()}); stage {spinoff.get('stage','not known')}. See the saved registry row for source citations.","", "## Verified team report", f"Saved report: {team_dir/'verified_report.md' if team_dir else 'not applicable'}", "", "## Worksheet view"]
+    team_report = team_dir / "verified_report.md" if team_dir else "not applicable"
+    if team_dir and team_dir.is_relative_to(run_dir) and (run_dir / "factor_check_v2.json").is_file():
+        team_report = team_dir.relative_to(run_dir) / "verified_report.md"
+    lines=[first,"","# Joined desk report","",f"Ticker: {ticker.upper()}","", "## Spinoff screen", "not applicable" if spinoff is None else f"Registry record: {spinoff.get('company','not known')} ({ticker.upper()}); stage {spinoff.get('stage','not known')}. See the saved registry row for source citations.","", "## Verified team report", f"Saved report: {team_report}", "", "## Worksheet view"]
     if worksheet_path and worksheet_path.is_file():
         lines.extend([worksheet_path.read_text().rstrip(),""])
     else:
         lines.append("not applicable: screen has no ranked ticker.")
+    for artifact in ("screen_next_checks.md", "decision_tracker.md", "factor_check_v2.md"):
+        path = run_dir / artifact
+        if path.is_file():
+            lines.extend(["", path.read_text(encoding="utf-8").rstrip()])
     lines.extend(["", "The final assembler quotes saved files. It does not recalculate a skill output."])
     return "\n".join(lines)+"\n"
 
@@ -96,12 +107,19 @@ def finalize_outputs(run_dir:Path,team_dir:Path,worksheet_path:Path,ticker:str,s
     started=time.monotonic()
     report=assemble_final(run_dir,team_dir,worksheet_path,ticker,spinoff)
     final=run_dir/"final_report.md"
-    final.write_text(report,encoding="utf-8")
+    draft = run_dir / ".final_report.tmp"
+    draft.write_text(report,encoding="utf-8")
     assembler_elapsed=time.monotonic()-started
     (run_dir/"final_assembler_timing.json").write_text(json.dumps({"part":"final_assembler","elapsed_seconds":round(assembler_elapsed,6),"return_code":0},indent=2)+"\n")
     print(f"Part final_assembler: {assembler_elapsed:.3f} seconds")
     started=time.monotonic()
-    validate_report(final,team_dir,supplemental_paths=supplemental)
+    # The worksheet has already passed against the original evidence. The final
+    # hook also receives the deterministic outputs and exact saved filing quotes.
+    supplements = [run_dir / name for name in ("decision_tracker.json", "screen_next_checks.json",
+                   "factor_check_v2.json")]
+    supplements.extend((run_dir / "separation_sources").glob("*.txt"))
+    validate_report(draft,team_dir,supplemental_paths=[*supplemental, *supplements])
+    draft.replace(final)
     final_hook_elapsed=time.monotonic()-started
     (run_dir/"final_report_hook_timing.json").write_text(json.dumps({"part":"final_report_hook","elapsed_seconds":round(final_hook_elapsed,6),"return_code":0},indent=2)+"\n")
     print(f"Part final_report_hook: {final_hook_elapsed:.3f} seconds")
@@ -109,24 +127,61 @@ def finalize_outputs(run_dir:Path,team_dir:Path,worksheet_path:Path,ticker:str,s
     (run_dir/"hook_result.json").write_text(json.dumps(proof,indent=2)+"\n")
     return final
 
-def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None) -> Path:
+def save_screen(run_dir, registry, evaluated_dir):
+    from seeker import evaluate_snapshot, load_factors, FINAL_FACTORS_PATH
+
+    snapshot = read_json(evaluated_dir / "evaluation_snapshot.json")
+    if snapshot is None:
+        snapshot = read_json(registry, {"records": []})
+        snapshot["run_date"] = read_json(evaluated_dir / "manifest.json", {}).get("run_date")
+    evaluation = read_json(evaluated_dir / "evaluation_final.json")
+    if evaluation is None or "records" not in evaluation:
+        evaluation = evaluate_snapshot(snapshot, load_factors(FINAL_FACTORS_PATH))
+    candidates = screen_candidates(snapshot, evaluation)
+    for candidate in candidates:
+        candidate["screen_date"] = snapshot.get("run_date")
+    save_json(run_dir / "screen_next_checks.json", candidates)
+    lines = ["## Screen next checks", ""]
+    if snapshot.get("run_date"):
+        lines.append(f"Saved screen date: {snapshot['run_date']}.")
+    if not candidates:
+        lines.append("No spinoff candidates in the saved screen.")
+    for row in candidates:
+        lines.append(f"**{row['company']} ({row['ticker'] or 'ticker unknown'})** — "
+                     + (f"ranked, score {row['total_score']}" if row["rankable"] else "unranked"))
+        lines.extend(f"- {reason}. {check}" for reason, check in row["checks"])
+    (run_dir / "screen_next_checks.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None,
+             saved_team:Path|None=None,saved_screen=False,cost_review:Path|None=None) -> Path:
     run_dir=create_run_dir((run_root or ROOT/"runs"/"desk").resolve())
     ticker=ticker.strip().upper()
     screen=ticker=="SCREEN"
     env=dict(os.environ)
     env["CREWAI_STORAGE_DIR"]=str(run_dir/".crewai")
     env["EQUITY_DESK_SEC_CACHE_DIR"]=str(run_dir/"sec_cache")
-    current_registry=registry_path
+    current_registry=(registry_path or DEFAULT_REGISTRY).resolve()
+    if (saved_screen and not screen) or (saved_team and screen):
+        raise DeskRunError("Use a saved screen for SCREEN or a saved team run for one ticker.")
+    from factor_check import save_v2_report
+    save_v2_report(run_dir)
+
     selected=ticker
     if screen:
-        out=run_command("seeker",[sys.executable,str(SEEKER),"run","--start-date","2025-11-18","--end-date",date.today().isoformat(),"--output-root",str(run_dir/"seeker")],run_dir,env=env)
         start=time.monotonic()
-        seeker_match=re.search(r"(?m)^Run folder: (.+)$",out)
-        if not seeker_match: raise DeskRunError("Seeker completed without printing its run folder.")
-        seeker_dir=Path(seeker_match.group(1).strip())
-        current_registry=seeker_dir/"registry.json"
+        if saved_screen:
+            seeker_dir = current_registry.parent
+        else:
+            out=run_command("seeker",[sys.executable,str(SEEKER),"run","--start-date","2025-11-18","--end-date",date.today().isoformat(),"--output-root",str(run_dir/"seeker")],run_dir,env=env)
+            start=time.monotonic()
+            seeker_match=re.search(r"(?m)^Run folder: (.+)$",out)
+            if not seeker_match: raise DeskRunError("Seeker completed without printing its run folder.")
+            seeker_dir=Path(seeker_match.group(1).strip())
+            current_registry=seeker_dir/"registry.json"
+        save_screen(run_dir, current_registry, seeker_dir)
         manifest=json.loads((seeker_dir/"manifest.json").read_text())
-        ranked=json.loads((seeker_dir/"evaluation_final.json").read_text()).get("ranked",[])
+        ranked=[] if saved_screen else json.loads((seeker_dir/"evaluation_final.json").read_text()).get("ranked",[])
         pick=next((str(x.get("ticker","")) for x in ranked if x.get("ticker")),"")
         (run_dir/"picker.json").write_text(json.dumps({"source_registry":str(current_registry),"ranked_count":manifest.get("ranked_count",0),"selected_ticker":pick or None,"status":"picked" if pick else "not applicable"},indent=2)+"\n")
         picker_elapsed=time.monotonic()-start
@@ -150,41 +205,86 @@ def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None) 
             return final
         selected=pick
     record=registry_row(selected,current_registry)
+    if record:
+        save_json(run_dir / "selected_registry_record.json", record)
     team_command=[sys.executable,"-u","-m","equity_research_team.main",selected,"--run-root",str(run_dir/"agent")]
+    spinoff_date = None
     if record:
         distribution=record.get("facts",{}).get("distribution_date") or {}
         spinoff_date=distribution.get("value")
         if spinoff_date:
             team_command.extend(["--spinoff-date",str(spinoff_date)])
-    team_out=run_command("agent_team",team_command,run_dir,cwd=TEAM_PROJECT,env=env)
-    team_dir=find_team_run(team_out)
+    if saved_team:
+        saved_team = saved_team.resolve()
+        worksheet_data = read_json(saved_team / "worksheet.json", {})
+        if worksheet_data.get("ticker") != selected:
+            raise DeskRunError("The saved worksheet ticker does not match.")
+        for name in ("verified_report.md", "worksheet.md", "worksheet_closes.json", "manifest.json"):
+            if not (saved_team / name).is_file():
+                raise DeskRunError(f"Saved team evidence requires {name}.")
+        team_dir = run_dir / "agent" / saved_team.name
+        shutil.copytree(saved_team, team_dir)
+        save_json(run_dir / "saved_team_source.json", {"path": str(saved_team), "mode": "saved evidence"})
+    else:
+        team_out=run_command("agent_team",team_command,run_dir,cwd=TEAM_PROJECT,env=env)
+        team_dir=find_team_run(team_out)
     worksheet_command=[sys.executable,str(WORKSHEET),str(team_dir),selected]
     form10_evidence,form10_accession=saved_form10_evidence(selected,record)
+    if spinoff_date:
+        worksheet_command.extend(["--distribution-date", str(spinoff_date)])
     if form10_evidence:
         worksheet_command.extend(["--form10-evidence",str(form10_evidence),"--form10-accession",str(form10_accession)])
-    worksheet_out=run_command("worksheet",worksheet_command,run_dir,env=env)
-    match=re.search(r"(?m)^Worksheet: (.+)$",worksheet_out)
-    if not match: raise DeskRunError("Worksheet completed without printing its saved path.")
-    worksheet_path=Path(match.group(1).strip())
+    if saved_team:
+        from worksheet import apply_saved_market_data
+        apply_saved_market_data(worksheet_data, team_dir)
+        save_json(team_dir / "worksheet.json", worksheet_data)
+        worksheet_path = team_dir / "worksheet.md"
+    else:
+        worksheet_out=run_command("worksheet",worksheet_command,run_dir,env=env)
+        match=re.search(r"(?m)^Worksheet: (.+)$",worksheet_out)
+        if not match: raise DeskRunError("Worksheet completed without printing its saved path.")
+        worksheet_path=Path(match.group(1).strip())
+    if record and record.get("classification") == "spinoff":
+        from equity_research_data import SecClient, read_sec_user_agent
+        client = None
+        if not saved_team:
+            client = SecClient(read_sec_user_agent(ROOT), cache_dir=run_dir / "sec_cache")
+        audit, sources = audit_arrangements(record, form10_evidence, run_dir, current_registry, ROOT, client)
+        decision = build_decision(selected, read_json(team_dir / "worksheet.json"),
+                                  read_json(team_dir / "manifest.json"), run_dir, audit, sources,
+                                  read_json(cost_review, []) if cost_review else [])
+        decision["trigger_review"] = compare_trigger(decision, prior_decision(run_dir, selected))
+        hurdle = decision["hurdle_usd_millions"]
+        if hurdle is not None:
+            from decimal import Decimal
+            decision["display_hurdle_usd_millions"] = f"{Decimal(hurdle):.1f}"
+        save_json(run_dir / "decision_tracker.json", decision)
+        (run_dir / "decision_tracker.md").write_text(format_decision(decision), encoding="utf-8")
     started=time.monotonic()
     final=finalize_outputs(run_dir,team_dir,worksheet_path,selected,record)
     print(f"Part hook_and_assembler: {time.monotonic()-started:.3f} seconds")
-    (run_dir/"run_manifest.json").write_text(json.dumps({"ticker":selected,"screen":screen,"seeker_run":str(seeker_dir) if screen else None,"team_run":str(team_dir),"worksheet":str(worksheet_path),"registry_path":str(current_registry) if current_registry else None,"final_report":str(final)},indent=2)+"\n")
+    (run_dir/"run_manifest.json").write_text(json.dumps({"ticker":selected,"screen":screen,"seeker_run":str(seeker_dir) if screen else None,"team_run":str(team_dir.relative_to(run_dir)),"worksheet":str(worksheet_path.relative_to(run_dir)),"registry_path":str(current_registry) if current_registry else None,"final_report":str(final)},indent=2)+"\n")
     print(f"Run folder: {run_dir}\nFinal report: {final}")
     return final
 
 def replay(run_dir:Path) -> bool:
     """Reassemble from saved text only; no network client is called."""
     run_dir=run_dir.resolve(); manifest=json.loads((run_dir/"run_manifest.json").read_text())
-    team_dir=Path(manifest["team_run"]) if manifest.get("team_run") else None
-    worksheet=Path(manifest["worksheet"]) if manifest.get("worksheet") else None
-    registry=registry_row(manifest["ticker"],Path(manifest["registry_path"]) if manifest.get("registry_path") else None)
+    team_dir=run_dir / manifest["team_run"] if manifest.get("team_run") else None
+    worksheet=run_dir / manifest["worksheet"] if manifest.get("worksheet") else None
+    registry=read_json(run_dir / "selected_registry_record.json")
+    if registry is None and not (run_dir / "factor_check_v2.json").is_file():
+        registry=registry_row(manifest["ticker"],Path(manifest["registry_path"]) if manifest.get("registry_path") else None)
     expected=(run_dir/"final_report.md").read_bytes()
     actual=assemble_final(run_dir,team_dir,worksheet,manifest.get("ticker"),registry).encode()
     target=run_dir/"replay"/"final_report.md"; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(actual)
     passed=hashlib.sha256(expected).digest()==hashlib.sha256(actual).digest()
     report={"status":"PASS" if passed else "FAIL","network_calls":0,"networking":"disabled by file-only implementation","model_calls":0,"modeling":"disabled by file-only implementation","byte_identical":passed,"sha256_saved":hashlib.sha256(expected).hexdigest(),"sha256_replay":hashlib.sha256(actual).hexdigest()}
     (target.parent/"replay_proof.json").write_text(json.dumps(report,indent=2)+"\n")
+    for name in ("decision_tracker.json", "screen_next_checks.json", "factor_check_v2.json", "hypothetical_scenario.json"):
+        source = run_dir / name
+        if source.is_file():
+            shutil.copyfile(source, target.parent / name)
     print(f"Replay: {report['status']}; network calls: 0")
     return passed
 
@@ -192,10 +292,13 @@ def main(argv=None):
     p=argparse.ArgumentParser(); sub=p.add_subparsers(dest="command",required=True)
     run=sub.add_parser("run"); run.add_argument("ticker",help="A ticker or SCREEN")
     run.add_argument("--run-root",type=Path,default=ROOT/"runs"/"desk"); run.add_argument("--registry",type=Path,default=ROOT/"lab06_runs/SEEKER_2026-11-20_22-29-06-302032/registry.json")
+    run.add_argument("--saved-team",type=Path,help="Use a saved verified team report and worksheet with no live calls.")
+    run.add_argument("--saved-screen",action="store_true",help="Open the saved registry without picking or making live calls.")
+    run.add_argument("--cost-review",type=Path,help="Reviewed separation evidence and comparable annual after-tax cost pairs.")
     rp=sub.add_parser("replay"); rp.add_argument("run_dir",type=Path)
     a=p.parse_args(argv)
     if a.command=="replay": return 0 if replay(a.run_dir) else 1
-    try: run_desk(a.ticker,run_root=a.run_root,registry_path=a.registry)
+    try: run_desk(a.ticker,run_root=a.run_root,registry_path=a.registry,saved_team=a.saved_team,saved_screen=a.saved_screen,cost_review=a.cost_review)
     except Exception as exc:
         print(f"ERROR: {exc}",file=sys.stderr); return 1
     return 0

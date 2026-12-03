@@ -15,6 +15,89 @@ uv run --project equity_research_team --locked page
 
 Keep the terminal open and visit [the local desk](http://127.0.0.1:8000/). Enter a ticker and select **Run joined desk**. Enter `SCREEN` to search the registry for an eligible spinoff. A successful run saves the joined report, the analyst report with Verifier marks, a worksheet, and the source manifest in a timestamped run folder. Use `AAPL` to see a company report or `MSGR` to see a spinoff with a matched Form 10 valuation.
 
+## Saved evidence demo
+
+Start the desk from the repository root. A fresh clone can run **SCREEN** from
+the included saved registry. To run **MSGR** or **AAPL** offline, first
+complete a live run for that ticker or obtain its saved team folder from a
+teammate. Use the folder inside the run's `agent/` directory. It must contain
+the verified report, worksheet Markdown and JSON, saved closes, and manifest.
+Set the paths before starting the page. In PowerShell, use
+`$env:EQUITY_DESK_SAVED_MSGR = "path/to/the/MSGR/agent/folder"` and the
+corresponding AAPL variable.
+
+```bash
+export EQUITY_DESK_SAVED_MSGR="path/to/the/MSGR/agent/folder"
+export EQUITY_DESK_SAVED_AAPL="path/to/the/AAPL/agent/folder"
+uv run --project equity_research_team --locked page
+```
+
+1. Open [the local desk](http://127.0.0.1:8000/). Enter `SCREEN` and select
+   **Run from saved evidence**. Find MSGR and its saved next checks for the
+   comparable parent asset figure and the 20-trading-day close.
+   **Research MSGR** starts live research with this registry record.
+2. Enter `MSGR` and select **Run from saved evidence**. The joined report uses
+   the saved Verifier output and checks the worksheet and final report with the
+   numeric hook. The November 30 demo used a November 27, 2026 close of **$270.93**,
+   **12.077 million** diluted shares, a **$490.8 million** annual cash-flow
+   hurdle, and a fiscal 2026 filed basis of **−$25.087 million**. See the
+   separation audit for the exact Form 10 and exhibit lines.
+3. In the hypothetical scenario, enter **3** and select **Calculate and save
+   scenario**. If the annual after-tax cost already included is **$2 million**
+   and the replacement costs **$5 million**, the increment is **$3 million**.
+   The scenario shows **−$28.087 million** and a low-case value of **$0.00**
+   per share. This example uses assumed costs. The filed transition-service
+   amounts and the reported cash-flow basis remain visible in the report.
+4. Select **Verify offline replay**. The page reloads the saved display and the
+   hypothetical scenario. The run folder contains the byte comparison and
+   saved tracker and scenario files in `replay/`.
+5. Enter `AAPL` and select **Run from saved evidence**. The page saves the
+   ordinary joined report with the worksheet and hook results.
+
+For the same saved demo at the terminal:
+
+```bash
+uv run --project equity_research_team --locked python one_desk.py run SCREEN --saved-screen
+uv run --project equity_research_team --locked python one_desk.py run MSGR --saved-team "$EQUITY_DESK_SAVED_MSGR"
+uv run --project equity_research_team --locked python one_desk.py run AAPL --saved-team "$EQUITY_DESK_SAVED_AAPL"
+uv run --project equity_research_team --locked python one_desk.py replay runs/desk/DESK_<timestamp>
+```
+
+### Tracker evidence limits
+
+- The MSGR audit has accession-specific readings of the Form 10 information
+  statement and filed agreements. It also uses two saved parent Forms 8-K
+  for the transition-services terms, employee plan allocation, distribution
+  completion, and NHL consent. Later runs use saved sources first and fetch
+  confirmed links with the SEC client. For other accessions the desk
+  surfaces cited contract mentions for review and leaves unsupported fields
+  unknown.
+- The MSGR pro forma includes **$28.939 million** in contractual TSA payments
+  before tax. The comparable annual after-tax baseline and the cost of replacing
+  those services are unknown. The tracker shows standalone cash flow as unknown.
+  Verified increments require a reviewed filing-backed pair of annual after-tax
+  amounts. The tracker subtracts only replacement less included cost, and shows
+  partially adjusted cash flow until standalone evidence is complete.
+- To supply reviewed terms, use `--cost-review PATH`. The JSON file contains a
+  list with one entry per arrangement. Use `arrangement`, `status`,
+  `description`, `timing`, and `citations`. Copy the full citation objects from
+  `decision_tracker.json` and check the saved lines. For a supported adjustment,
+  also supply `basis_accession`, `basis_period`, `units` equal to
+  `annual after-tax USD millions`, and the reviewed `included` and
+  `replacement` values. Conflicting disclosures and unavailable or undisclosed
+  terms stay out of arithmetic. A source quote identifies evidence for review.
+  The desk does not infer a tax adjustment. To record a complete review, wrap
+  the list in an object under `arrangements`. Add `coverage` with
+  `all_material_recurring_costs_reviewed: true` and the exact saved
+  `citations` that support that coverage. Every reviewed arrangement must have
+  a supported, comparable cost pair for the desk to show standalone cash flow.
+- A later run in the same run root compares its filing accessions with the
+  previous successful snapshot. A newer, comparable post-spin full-year
+  disclosure can meet the prior price hurdle or fall short of it. If the desk
+  cannot establish a comparable new annual basis, the trigger stays unresolved.
+  A dated regular close and a cited diluted share count can support the price
+  hurdle before the cash-flow evidence is complete.
+
 ## How the desk works
 
 ```mermaid
@@ -76,7 +159,32 @@ The team would revisit this view when a filing supplies comparable post-spin ear
 | CPRT weekly live report | Valuation not computed | No eligible view-to-price comparison in the saved record | No |
 | **Totals** | **0 eligible comparisons** | **Hit rate and same-sample base rate uncomputed** | — |
 
-The team's prospective spinoff check fixes the size, price-weakness, and insider-buying rules before observing returns. The saved sample has zero eligible results. A forward test needs the price and insider observations used in the score before its return window starts. The current [preregistered plan](runs/lab07/factor_check_plan.md) uses the first post-distribution close as entry, so its entry timing needs review before we claim a forward test. The separate Costco [CRSP analysis](runs/wrds/crsp_reaction_methodology.md) has eight historical event reactions through December 2025, including two positive reactions. That describes a separate sample.
+The separate Costco [CRSP analysis](runs/wrds/crsp_reaction_methodology.md) has
+eight historical event reactions through December 2025, including two positive
+reactions.
+
+### Prospective factor check
+
+The [v2 registration](runs/factor_check/factor_preregistration_v2.json) preserves
+the [original registration](runs/factor_check/factor_preregistration.json) and
+the 35%, 40%, and 25% weights. Use the first eligible regular close strictly
+after the latest scoring input became available. The score must be frozen before
+that close. Compare the issuer with SPY over the same dates, ending 20 trading
+sessions later. A score of at least 50 predicts positive excess return. The hit
+rate uses completed positive predictions as its denominator. The base rate uses
+all completed eligible observations. With zero completed observations, both
+rates are uncomputed.
+
+The joined run reads `runs/factor_check/observations_v2.json` and
+`runs/factor_check/spy_regular_closes_v2.json` when they are supplied. Use a JSON
+list of observations with `ticker`, `distribution_date`, `factor_inputs`,
+`available_at` timestamps keyed by the three factor inputs, `day20_closed_at`,
+`frozen_at`, and `regular_closes` keyed by date. The SPY file is a JSON list
+with `date`, `closed_at`, and `close` per regular session. Record time-zone
+offsets and use the actual exchange close time, including early closes. Supply
+the complete benchmark session sequence. The desk reports missing inputs or
+forward closes as pending. Score capture and benchmark collection still require
+a saved evidence feed. The supplied v2 prospective sample is empty.
 
 ## Decision log
 

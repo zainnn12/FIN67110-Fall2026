@@ -434,6 +434,33 @@ class FilingAndReleaseParsingTests(unittest.TestCase):
         self.assertEqual(metrics.gaap_diluted_eps.current, Decimal("0.35"))
         self.assertEqual(metrics.gaap_diluted_eps.prior, Decimal("0.41"))
 
+    def test_parses_net_operating_revenues_for_the_quarter(self) -> None:
+        text = """
+        Consolidated Statements of Income
+        (In millions except per share data)
+        Three Months Ended
+        October 2, 2026 | September 26, 2025 | % Change
+        Net Operating Revenues | $ | 13,380 | $ | 12,455 | 7
+        Diluted Net Income Per Share 1 | $ | 0.93 | $ | 0.86 | 8
+        Consolidated Statements of Income
+        (In millions except per share data)
+        Nine Months Ended
+        October 2, 2026 | September 26, 2025 | % Change
+        Net Operating Revenues | $ | 39,232 | $ | 36,119 | 9
+        Diluted Net Income Per Share 1 | $ | 2.86 | $ | 2.51 | 14
+        """
+
+        metrics = parse_quarterly_release_metrics(text)
+
+        self.assertEqual(metrics.revenue.current, Decimal("13380"))
+        self.assertEqual(metrics.revenue.prior, Decimal("12455"))
+        self.assertEqual(metrics.revenue.unit, "million")
+        self.assertEqual(metrics.gaap_diluted_eps.current, Decimal("0.93"))
+        self.assertEqual(metrics.gaap_diluted_eps.prior, Decimal("0.86"))
+        later_period = text[text.index("Nine Months Ended"):]
+        with self.assertRaisesRegex(DeskError, "current and prior quarterly revenue"):
+            parse_quarterly_release_metrics(later_period)
+
     def test_parses_diluted_at_end_and_parenthesized_loss(self) -> None:
         text = """
         Consolidated Statements of Operations

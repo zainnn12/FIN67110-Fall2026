@@ -60,6 +60,33 @@ uv run --project equity_research_team --locked python one_desk.py replay runs/de
 
 Replay writes `replay/final_report.md` and `replay/replay_proof.json`, including the content comparison and network-call count. The webpage and terminal both start the same joined desk command.
 
+### Spinoff Decision Tracker
+
+Use `SCREEN` to see a reason and a next check for each candidate. Select
+**Research** beside a ticker to use that screen's registry record, including
+for unranked candidates. A spinoff report shows the separation audit, the
+annual owner cash flow required by the dated share price, and the filing
+disclosure that would trigger a review. Each successful spinoff run saves
+`decision_tracker.json` in its dated run folder and compares the filing evidence
+with the previous snapshot in the same run root.
+
+For an offline check, start the same report page with the saved MSG Rangers
+and Apple team folders configured as shown in the
+[demo walkthrough](PRODUCT_MANUAL.md#saved-evidence-demo). Run **MSGR** from saved
+evidence, enter **3** in the hypothetical cost field, and select **Verify
+offline replay**. The saved MSGR close of **$270.93** and **12.077 million**
+diluted shares imply a hurdle of **$490.8 million** per year under the low case.
+The filed annual basis is **−$25.087 million**. The **$3 million** example
+leaves the reported figures in place and writes `hypothetical_scenario.json`.
+
+The original factor preregistration stays in `runs/factor_check`. The v2
+method starts after the last scoring input was available, uses matching SPY
+close dates, and shows pending or empty results. Run it with
+`python factor_check.py run` from the locked environment. The
+[manual](PRODUCT_MANUAL.md#prospective-factor-check) gives the evidence schema
+and current limits.
+
+
 The join statement above describes pipeline and guard joins: the seeker writes the registry for the deterministic picker, the agent team writes its run files for the worksheet, and the assembler quotes the guarded worksheet. The factor-check feature is a separate fixed-file evaluation and never changes production factor rules.
 
 Roles:

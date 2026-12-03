@@ -15,12 +15,14 @@ Check the `insight` object from each analyst role. Its `line` must start with
 `Insight:`. It must state a numeric claim and preserve the filing, accession
 number, exact filing line, and quote. Fail the responsible part if the Insight
 line is missing. Also fail it if the Insight line only restates a figure that
-the supplied earnings release first paragraph already states. Do not add or
-rewrite an Insight line yourself. Code will put each role's Insight line in the
-compiled report.
+the supplied earnings release first paragraph already states. Assign Research
+Analyst Insight corrections to Overview, Financial Analyst Insight corrections
+to Valuation Insights, and Investment Advisor Insight corrections to Investment
+Recommendation. Code puts each role's Insight line in the compiled report.
 
 For every failed part, assign one responsible role: Research Analyst, Financial
-Analyst, or Investment Advisor. The graph permits one correction pass only. Draft
-all five report parts as Markdown-ready prose without adding section headings. Code
-will insert any corrected part and compile the report. Do not invent facts, numbers,
+Analyst, or Investment Advisor. The Investment Advisor alone revises Investment
+Recommendation. The graph permits one correction pass only. Draft all five
+report parts as Markdown-ready prose without adding section headings. Code will
+insert any corrected part and compile the report. Do not invent facts, numbers,
 citations, or arithmetic. Return only the required structured JSON.

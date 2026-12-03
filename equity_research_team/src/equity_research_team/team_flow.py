@@ -618,7 +618,9 @@ class EquityResearchTeamFlow(Flow[TeamState]):
     ) -> list[dict[str, str]]:
         expected = {
             "corrected_parts": (
-                "One corrected Markdown-ready part for each failed part in manager_feedback."
+                "One complete Markdown-ready section for each distinct part in "
+                "manager_feedback. Return section prose in content and return the "
+                "Insight separately."
             ),
             "insight": (
                 "The role's complete corrected Insight object. Its line starts with Insight:, "
@@ -723,10 +725,15 @@ class EquityResearchTeamFlow(Flow[TeamState]):
             for item in manager_output.get("failures", [])
             if isinstance(item, Mapping)
         ]
+        for failure in failures:
+            if failure.get("part") == ROLE_TO_INSIGHT_PART[ROLE_ADVISOR]:
+                # Fix upstream evidence in its own section before the advisor
+                # reconciles the investment recommendation.
+                role = failure.get("responsible_role")
+                if role in (ROLE_RESEARCH, ROLE_FINANCIAL):
+                    failure["part"] = ROLE_TO_INSIGHT_PART[role]
         citation_issues = initial_request["context"]["deterministic_citation_issues"]
-        if citation_issues and not any(
-            item.get("responsible_role") == ROLE_RESEARCH for item in failures
-        ):
+        if citation_issues:
             failures.append(
                 {
                     "part": "Overview",

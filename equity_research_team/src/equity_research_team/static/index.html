@@ -125,6 +125,15 @@
     }
     button:disabled { cursor: wait; opacity: .65; }
     .action { width: 100%; }
+    #tracker-summary, #scenario-form, #candidates article {
+      margin: 14px 0;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    #tracker-summary p, #scenario-result, #replay-result { margin-top: 8px; }
+    #scenario-form button, #candidates button { margin-top: 10px; }
+    #candidates ul { padding-left: 22px; }
     .primary { margin-top: 15px; background: #653a78; color: #fff; }
     .primary:hover:not(:disabled) { background: #4d285f; }
     .saved-controls { margin-top: 21px; padding-top: 19px; border-top: 1px solid var(--line); }
@@ -233,6 +242,7 @@
 
         <div class="saved-controls">
           <h3>Saved evidence</h3>
+          <button id="saved-joined" class="action secondary" type="button">Run from saved evidence</button>
           <p class="note">Open an NVDA or WMT report and worksheet offline.</p>
           <div class="shortcut-list" role="group" aria-label="Saved evidence tickers">
             <button class="shortcut" type="button" data-ticker="NVDA" aria-pressed="false">NVDA</button>
@@ -262,6 +272,22 @@
         <section id="report-wrap" aria-labelledby="report-title" hidden>
           <h2 id="report-title">Joined desk final report</h2>
           <p id="report-path"></p>
+          <div id="candidates" hidden></div>
+          <section id="tracker-summary" aria-labelledby="tracker-title" hidden>
+            <h3 id="tracker-title">Spinoff Decision Tracker</h3>
+            <p id="tracker-hurdle"></p>
+            <p id="tracker-view"></p>
+            <p id="tracker-trigger"></p>
+          </section>
+          <form id="scenario-form" hidden>
+            <h3>Hypothetical after-tax cost</h3>
+            <label for="increment">Incremental annual cost (USD millions)</label>
+            <input type="number" id="increment" step="any" value="3" required>
+            <button class="action secondary" type="submit">Calculate and save scenario</button>
+            <p id="scenario-result" role="status"></p>
+          </form>
+          <button id="offline-replay" class="action secondary" type="button" hidden>Verify offline replay</button>
+          <p id="replay-result" role="status"></p>
           <pre id="report" tabindex="0" aria-labelledby="report-title"></pre>
         </section>
       </section>
@@ -272,6 +298,15 @@
     const form = document.querySelector('#run-form');
     const ticker = document.querySelector('#ticker');
     const button = document.querySelector('#run-button');
+    const savedButton = document.querySelector('#saved-joined');
+    const candidates = document.querySelector('#candidates');
+    const trackerSummary = document.querySelector('#tracker-summary');
+    const scenarioForm = document.querySelector('#scenario-form');
+    const increment = document.querySelector('#increment');
+    const scenarioResult = document.querySelector('#scenario-result');
+    const replayButton = document.querySelector('#offline-replay');
+    const replayResult = document.querySelector('#replay-result');
+    let activeRun = null;
     const fallbackButton = document.querySelector('#fallback-button');
     const shortcuts = form.querySelectorAll('[data-ticker]');
     const status = document.querySelector('#status');
@@ -297,6 +332,7 @@
 
     function setBusy(busy) {
       button.disabled = busy;
+      savedButton.disabled = busy;
       fallbackButton.disabled = busy;
       ticker.readOnly = busy;
       shortcuts.forEach((shortcut) => { shortcut.disabled = busy; });
@@ -319,6 +355,14 @@
       fallbackBanner.hidden = true;
       fallbackMeta.hidden = true;
       reportWrap.hidden = true;
+      candidates.hidden = true;
+      candidates.replaceChildren();
+      trackerSummary.hidden = true;
+      scenarioForm.hidden = true;
+      scenarioResult.textContent = '';
+      replayButton.hidden = true;
+      replayResult.textContent = '';
+      activeRun = null;
       reportTitle.textContent = 'Joined desk final report';
       placeholderTitle.textContent = saved ? 'Opening saved evidence' : 'Waiting for the first step';
       placeholderDetail.textContent = saved ? 'Loading the report and worksheet.' : 'Run steps will appear as they start.';
@@ -340,6 +384,88 @@
       });
     });
 
+    function showScenario(data) {
+      increment.value = data.incremental_cost_usd_millions;
+      scenarioResult.textContent = `${data.label}. Cash flow: ${data.scenario_cash_flow_usd_millions} USD million. Low-case value: ${Number(data.low_value_per_share_usd).toFixed(2)} USD per share.`;
+    }
+
+    function showTracker(data) {
+      const tracker = data.tracker;
+      trackerSummary.hidden = !tracker;
+      if (tracker) {
+        const hurdle = tracker.display_hurdle_usd_millions;
+        document.querySelector('#tracker-hurdle').textContent = hurdle == null
+          ? 'Annual cash flow required by the price is unknown.'
+          : `The price requires ${hurdle} USD million in annual owner cash flow.`;
+        document.querySelector('#tracker-view').textContent = tracker.view;
+        document.querySelector('#tracker-trigger').textContent = `${tracker.trigger} Status: ${tracker.trigger_review.status}.`;
+      }
+      scenarioForm.hidden = tracker?.filed_cash_flow == null;
+      if (data.scenario) showScenario(data.scenario);
+      candidates.replaceChildren();
+      candidates.hidden = !data.candidates?.length;
+      for (const row of data.candidates || []) {
+        const article = document.createElement('article');
+        const heading = document.createElement('h3');
+        heading.textContent = `${row.company} · ${row.rankable ? 'Score ' + row.total_score : 'Unranked'}`;
+        article.append(heading);
+        const list = document.createElement('ul');
+        for (const [reason, nextCheck] of row.checks) {
+          const entry = document.createElement('li');
+          entry.textContent = `${reason}. ${nextCheck}`;
+          list.append(entry);
+        }
+        article.append(list);
+        if (row.ticker) {
+          const open = document.createElement('button');
+          open.type = 'button';
+          open.className = 'action secondary';
+          open.textContent = `Research ${row.ticker}`;
+          open.onclick = () => {
+            ticker.value = row.ticker;
+            updateShortcuts();
+            startRequest(false, false, activeRun);
+          };
+          article.append(open);
+        }
+        candidates.append(article);
+      }
+    }
+
+    async function trackerAction(runId, action, body) {
+      const response = await fetch(`/api/runs/${runId}/${action}`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: body == null ? undefined : JSON.stringify(body)
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail);
+      return data;
+    }
+
+    scenarioForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const runId = activeRun;
+      try {
+        const data = await trackerAction(runId, 'scenario', {increment: increment.value});
+        if (activeRun === runId) showScenario(data);
+      } catch (err) {
+        if (activeRun === runId) scenarioResult.textContent = err.message;
+      }
+    });
+
+    replayButton.addEventListener('click', async () => {
+      const runId = activeRun;
+      try {
+        const data = await trackerAction(runId, 'replay');
+        if (activeRun !== runId) return;
+        report.textContent = data.report;
+        showTracker(data);
+        replayResult.textContent = 'Offline replay matched the saved report. Network and model calls: 0.';
+      } catch (err) {
+        if (activeRun === runId) replayResult.textContent = err.message;
+      }
+    });
+
     function openEventStream(runId) {
       const stream = new EventSource(`/api/runs/${runId}/events`);
       stream.onmessage = (message) => {
@@ -358,6 +484,10 @@
         }
         if (item.kind === 'complete') {
           setStatus('Complete');
+          activeRun = runId;
+          showTracker(item);
+          replayButton.hidden = false;
+          if (item.saved) reportTitle.textContent = 'Joined desk report from saved evidence';
           placeholder.hidden = true;
           report.textContent = item.report;
           reportPath.textContent = item.report_path;
@@ -402,12 +532,12 @@
       };
     }
 
-    async function startRequest(saved) {
+    async function startRequest(saved, joinedSaved = false, screenRun = null) {
       const endpoint = saved ? '/api/fallbacks' : '/api/runs';
       const defaultError = saved ? 'The saved fallback did not open.' : 'The run did not start.';
-      const payload = {ticker: ticker.value};
+      const payload = {ticker: ticker.value, saved: joinedSaved, screen_run_id: screenRun};
       setBusy(true);
-      resetWorkspace(saved);
+      resetWorkspace(saved || joinedSaved);
       setStatus('Queued');
 
       try {
@@ -427,6 +557,10 @@
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       startRequest(false);
+    });
+
+    savedButton.addEventListener('click', () => {
+      if (ticker.reportValidity()) startRequest(false, true);
     });
 
     fallbackButton.addEventListener('click', () => {

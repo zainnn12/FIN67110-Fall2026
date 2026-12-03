@@ -1418,6 +1418,7 @@ def run_live_seeker(
                 parent_fact["value"] = str(parent_record.get("title", "")).strip()
 
         parent_assets = None
+        parent_disclosures = []
         if parent_record is not None and parent_cik is not None:
             parent = _company_from_record(parent_record, str(parent_fact["value"]))
             parent_dir = candidate_dir / f"parent_CIK{parent_cik:010d}"
@@ -1435,6 +1436,10 @@ def run_live_seeker(
                 facts,
                 start_date,
             )
+            parent_disclosures = [
+                {key: item[key] for key in ("accession", "form", "filed_date", "url")}
+                for item in parent_status_filings
+            ]
             parent_status = classify_parent_transaction_updates(
                 parent_status_filings,
                 accepted_filed_date=str(accepted["filed_date"]),
@@ -1520,6 +1525,7 @@ def run_live_seeker(
         first_price = None
         day20_price = None
         price_decline = None
+        price_status = None
         if distribution_date and company.ticker and trading_proof:
             price_end = min(run_date, distribution_date + timedelta(days=75))
             price_error = None
@@ -1556,7 +1562,13 @@ def run_live_seeker(
                     )
                 else:
                     unavailable.append("Closing price 20 trading days after the first close")
+                    possible_sessions = sum(
+                        (first.trading_date + timedelta(days=offset)).weekday() < 5
+                        for offset in range(1, (price_end - first.trading_date).days + 1)
+                    )
+                    price_status = "window_open" if possible_sessions < 20 else "no_usable_close"
             else:
+                price_status = "no_usable_close"
                 unavailable.append("First regular close after distribution")
                 if price_error:
                     unavailable.append(f"Financial Datasets price request ({price_error})")
@@ -1586,7 +1598,7 @@ def run_live_seeker(
                 )
         distinct_insiders = len(
             {item["owner"].casefold() for item in insider_purchases if item.get("owner")}
-        ) if distribution_date else None
+        ) if distribution_date and run_date > distribution_date + timedelta(days=30) else None
 
         spinoff_assets = facts.get("spinoff_total_assets")
         relative_size = None
@@ -1620,9 +1632,11 @@ def run_live_seeker(
                 "parent_cik": parent_cik,
                 "facts": facts,
                 "parent_total_assets": parent_assets,
+                "parent_disclosures": parent_disclosures,
                 "trading_proof": trading_proof,
                 "first_price": first_price,
                 "day20_price": day20_price,
+                "price_status": price_status,
                 "insider_purchases": insider_purchases,
                 "factor_inputs": factor_inputs,
                 "unavailable_facts": list(dict.fromkeys(unavailable)),
