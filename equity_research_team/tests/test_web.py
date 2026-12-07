@@ -1,9 +1,12 @@
+import io
 import json
 import os
 import subprocess
 import sys
 
 import equity_research_team.web as web
+from pypdf import PdfReader
+from equity_research_team.report_brief import build_brief, render_pdf
 from equity_research_team.web import (
     FALLBACK_BANNER,
     ONE_DESK,
@@ -34,6 +37,55 @@ def test_page_posts_one_desk_input_and_displays_final_report():
     assert "Open saved fallback" in page
     assert FALLBACK_BANNER in page
     assert "Saved fallback report and worksheet" in page
+    assert "Download PDF" in page
+
+
+def test_ordinary_ticker_report_and_pdf_show_applicability_and_accurate_liquidity(tmp_path):
+    team = tmp_path / "agent" / "target"
+    (team / "nodes").mkdir(parents=True)
+    manifest = {"ticker": "TGT", "team_run": str(team.relative_to(tmp_path))}
+    (tmp_path / "run_manifest.json").write_text(json.dumps(manifest))
+    (team / "manifest.json").write_text(json.dumps({
+        "company": {"name": "TARGET CORP"}, "run_started": "2026-12-05T18:43:37-05:00",
+        "documents": [{
+            "label": "10-Q", "accession_number": "0000027419-26-000053",
+            "source_url": "https://www.sec.gov/example.htm",
+        }],
+    }))
+    (team / "worksheet.json").write_text(json.dumps({
+        "last_eligible_close_usd": "176.84", "price_date": "2026-12-04",
+        "median_daily_dollar_volume_usd": "629693382.475",
+        "purchase_size_percent": "0.0015880744944",
+    }))
+    (team / "worksheet.md").write_text(
+        "Owner cash flow: not known.\n"
+        "Insight: Sales grew. [earnings release accession 0000027419-26-000051, saved-text line 65].\n"
+    )
+    (team / "nodes" / "06_verifier_output.json").write_text(json.dumps({
+        "counts": {"correct": 0, "wrong": 13, "unsupported": 135},
+    }))
+    brief = build_brief(tmp_path, "Joined report", "TGT")
+    assert brief["spinoff"]["status"] == "Not applicable"
+    assert brief["worksheet_html"] == ""
+    assert brief["metrics"][-1]["value"] == "0.0016%"
+    assert brief["verification"]["wrong"] == 13
+    pdf = PdfReader(io.BytesIO(render_pdf(brief)))
+    text = "\n".join(page.extract_text() for page in pdf.pages)
+    assert "Target Corp (TGT)" in text
+    assert "0.0016%" in text
+    assert "135 unsupported" in text
+    assert "0000027419-26-000051" in text and "0000027419-26-000053" in text
+    assert "not known" not in text
+    assert pdf.pages[0]["/Annots"][0].get_object()["/A"]["/URI"] == "https://www.sec.gov/example.htm"
+
+
+def test_missing_spinoff_inputs_and_empty_screen_have_distinct_statuses(tmp_path):
+    (tmp_path / "selected_registry_record.json").write_text('{"classification": "spinoff"}')
+    brief = build_brief(tmp_path, "Joined report", "MSGR")
+    assert brief["spinoff"]["status"] == "Valuation pending"
+    (tmp_path / "run_manifest.json").write_text('{"screen": true, "ticker": null}')
+    brief = build_brief(tmp_path, "Joined report", "SCREEN")
+    assert brief["spinoff"]["status"] == "No company selected"
 
 
 def test_subprocess_can_import_src_package_from_outside_project(tmp_path):

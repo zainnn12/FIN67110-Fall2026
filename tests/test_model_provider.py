@@ -2,6 +2,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
+from requests import ReadTimeout
 
 import research_roles
 from research_roles import (
@@ -42,6 +43,15 @@ def gemini_response(answer, finish_reason="STOP"):
             {"text": "internal thought", "thought": True},
             {"text": answer},
         ]},
+    }]}
+    return response
+
+
+def purdue_response(answer):
+    response = Mock(status_code=200)
+    response.json.return_value = {"choices": [{
+        "finish_reason": "stop",
+        "message": {"content": answer},
     }]}
     return response
 
@@ -97,12 +107,7 @@ def test_purdue_uses_only_its_key_and_sends_the_role_schema(tmp_path, monkeypatc
 
     with env.open("a") as stream:
         stream.write("GENAI_API_KEY=test-purdue-key\n")
-    response = Mock(status_code=200)
-    response.json.return_value = {"choices": [{
-        "finish_reason": "stop",
-        "message": {"content": '{"analysis": "supported"}'},
-    }]}
-    post = Mock(return_value=response)
+    post = Mock(return_value=purdue_response('{"analysis": "supported"}'))
     monkeypatch.setattr("requests.post", post)
 
     client = build_role_client(tmp_path)
@@ -134,6 +139,68 @@ def test_purdue_handles_documented_null_response(monkeypatch):
     monkeypatch.setattr("requests.post", Mock(return_value=response))
     with pytest.raises(RoleWorkflowError, match="empty Purdue GenAI response"):
         call_verifier(PurdueRoleClient("test-purdue-key"))
+
+
+def test_purdue_accepts_a_complete_json_object_inside_one_fence(monkeypatch):
+    post = Mock(return_value=purdue_response('```json\n{"analysis": "supported"}\n```'))
+    monkeypatch.setattr("requests.post", post)
+    assert call_verifier(PurdueRoleClient("test-purdue-key")) == {"analysis": "supported"}
+    assert post.call_count == 1
+
+
+def test_purdue_default_research_call_uses_low_reasoning(monkeypatch):
+    post = Mock(return_value=purdue_response('{"analysis": "supported"}'))
+    monkeypatch.setattr("requests.post", post)
+    client = PurdueRoleClient("test-purdue-key")
+    assert client.call(
+        role="Research Analyst",
+        instructions="Use only the supplied evidence.",
+        request=REQUEST,
+        schema_name="test_research",
+        output_schema=SCHEMA,
+    ) == {"analysis": "supported"}
+    assert post.call_args.kwargs["json"]["reasoning_effort"] == "low"
+
+
+@pytest.mark.parametrize("first_reply", ('{"analysis":', '[]', '{}'))
+def test_purdue_retries_only_the_role_when_structured_reply_is_unusable(monkeypatch, first_reply):
+    post = Mock(side_effect=[
+        purdue_response(first_reply),
+        purdue_response('{"analysis": "supported"}'),
+    ])
+    monkeypatch.setattr("requests.post", post)
+    assert call_verifier(PurdueRoleClient("test-purdue-key")) == {"analysis": "supported"}
+    first, retry = [call.kwargs["json"] for call in post.call_args_list]
+    assert retry["response_format"] == first["response_format"]
+    assert retry["messages"][1] == first["messages"][1]
+    assert retry["messages"][0]["content"].endswith("Return only JSON.")
+
+
+def test_purdue_stops_after_one_structured_retry_and_keeps_reply_private(monkeypatch, capsys):
+    post = Mock(return_value=purdue_response('private extra text {"analysis": "supported"}'))
+    monkeypatch.setattr("requests.post", post)
+    with pytest.raises(RoleWorkflowError, match="invalid JSON.*after one retry") as exc:
+        call_verifier(PurdueRoleClient("test-purdue-key"))
+    assert post.call_count == 2
+    assert "private extra text" not in str(exc.value)
+    assert "private extra text" not in capsys.readouterr().out
+
+
+def test_purdue_retries_timed_out_role_with_same_request(monkeypatch):
+    post = Mock(side_effect=[ReadTimeout(), purdue_response('{"analysis": "supported"}')])
+    monkeypatch.setattr("requests.post", post)
+    assert call_verifier(PurdueRoleClient("test-purdue-key")) == {"analysis": "supported"}
+    assert post.call_count == 2
+    assert post.call_args_list[0] == post.call_args_list[1]
+
+
+def test_purdue_stops_after_two_timed_out_attempts(monkeypatch):
+    post = Mock(side_effect=ReadTimeout("private provider detail"))
+    monkeypatch.setattr("requests.post", post)
+    with pytest.raises(RoleWorkflowError, match="timed out waiting for Purdue GenAI after two attempts") as exc:
+        call_verifier(PurdueRoleClient("test-purdue-key"))
+    assert post.call_count == 2
+    assert "private provider detail" not in str(exc.value)
 
 
 def test_purdue_context_error_reports_counts_without_raw_provider_text(monkeypatch):

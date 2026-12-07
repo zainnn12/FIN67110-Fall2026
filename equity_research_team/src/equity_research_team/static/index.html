@@ -9,11 +9,13 @@
       color-scheme: light;
       --ink: #2b1739;
       --muted: #66546f;
-      --plum: #583468;
+      --accent: #583468;
+      --accent-hover: #4d285f;
       --berry: #8a3a6c;
       --surface: #fffcff;
       --line: #e7dbe9;
-      --lilac: #f2eaf8;
+      --wash: #f2eaf8;
+      --blush: #fbf0f7;
       --display: Baskerville, "Iowan Old Style", Palatino, Georgia, serif;
       --sans: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
       --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -48,7 +50,7 @@
     }
     .brand { display: block; font-size: .96rem; font-weight: 750; line-height: 1.25; }
     .brand-detail { display: block; color: var(--muted); font-size: .78rem; }
-    .course { color: var(--plum); font-size: .73rem; font-weight: 750; letter-spacing: .1em; white-space: nowrap; }
+    .course { color: var(--accent); font-size: .73rem; font-weight: 750; letter-spacing: .1em; white-space: nowrap; }
     .hero {
       isolation: isolate;
       position: relative;
@@ -86,7 +88,7 @@
       border-radius: 20px 20px 20px 6px;
       background: linear-gradient(148deg, #50305f, #332040);
       color: #fff7fe;
-      box-shadow: 0 12px 32px #49265d26;
+      box-shadow: 0 12px 30px #49265d26;
     }
     .trail h2 { margin-bottom: 14px; color: #f8cde3; font: 750 .72rem/1.4 var(--sans); letter-spacing: .13em; text-transform: uppercase; }
     .trail ol { margin: 0; padding: 0; list-style: none; }
@@ -135,15 +137,15 @@
     #scenario-form button, #candidates button { margin-top: 10px; }
     #candidates ul { padding-left: 22px; }
     .primary { margin-top: 15px; background: #653a78; color: #fff; }
-    .primary:hover:not(:disabled) { background: #4d285f; }
+    .primary:hover:not(:disabled) { background: var(--accent-hover); }
     .saved-controls { margin-top: 21px; padding-top: 19px; border-top: 1px solid var(--line); }
     .shortcut-list { display: flex; flex-wrap: wrap; gap: 7px; margin: 11px 0 12px; }
-    .shortcut { min-height: 34px; border-color: #e6cde1; border-radius: 8px; background: #fbf0f7; color: #71355f; padding: 5px 10px; font-size: .77rem; }
+    .shortcut { min-height: 34px; border-color: #e6cde1; border-radius: 8px; background: var(--blush); color: #71355f; padding: 5px 10px; font-size: .77rem; }
     .shortcut:hover:not(:disabled), .shortcut[aria-pressed="true"] { border-color: #a16a92; background: #f2d8eb; }
-    .secondary { border-color: #d0b9db; background: #fff; color: var(--plum); }
-    .secondary:hover:not(:disabled) { background: var(--lilac); }
+    .secondary { border-color: #d0b9db; background: #fff; color: var(--accent); }
+    .secondary:hover:not(:disabled) { background: var(--wash); }
     .status-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
-    #status { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; background: var(--lilac); padding: 5px 10px; color: #583468; font-size: .76rem; font-weight: 750; }
+    #status { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; background: var(--wash); padding: 5px 10px; color: var(--accent); font-size: .76rem; font-weight: 750; }
     #status::before { width: 7px; height: 7px; border-radius: 50%; background: currentColor; content: ""; }
     #status:is(.queued, .running) { background: #eee1f9; color: #633085; }
     #status.complete { background: #e2f3e9; color: #225a40; }
@@ -180,16 +182,50 @@
     .placeholder h3 { font: 700 1.35rem/1.15 var(--display); }
     .placeholder p { margin-top: 5px; color: var(--muted); font-size: .85rem; }
     details { margin: 16px 0; }
-    summary { cursor: pointer; color: var(--plum); font-size: .87rem; font-weight: 700; }
+    summary { cursor: pointer; color: var(--accent); font-size: .87rem; font-weight: 700; }
     pre { overflow-wrap: anywhere; white-space: pre-wrap; }
     #log { max-height: 180px; overflow: auto; border-radius: 10px; background: #352342; color: #f5eaf9; padding: 14px; font: 12px/1.55 var(--mono); }
     #fallback-banner, #error { margin-top: 17px; border: 1px solid; border-left-width: 4px; border-radius: 9px; padding: 12px 14px; }
     #fallback-banner { border-color: #dec09d; background: #fff4e5; color: #613c1d; font-weight: 750; }
     #error { border-color: #e5b8c8; background: #fcedf3; color: #742941; overflow-wrap: anywhere; }
-    #fallback-meta { margin: 12px 0 19px; border-radius: 10px; background: #f6eff9; padding: 13px; color: var(--plum); font: 12px/1.55 var(--mono); }
-    #report-wrap { margin-top: 18px; }
-    #report-path { margin: 6px 0 13px; color: var(--muted); overflow-wrap: anywhere; font: 12px/1.55 var(--mono); }
-    #report { max-height: 720px; overflow: auto; margin: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: clamp(13px, 2vw, 22px); color: var(--ink); font: 13px/1.65 var(--mono); }
+    #fallback-meta { margin: 12px 0 19px; border-radius: 10px; background: #f6eff9; padding: 13px; color: var(--accent); font: 12px/1.55 var(--mono); }
+    #report-wrap { margin-top: 23px; }
+    .report-header { display: flex; align-items: start; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 21px; }
+    #report-title { font-size: clamp(2rem, 5vw, 3rem); }
+    #report-meta, .evidence-text { margin-top: 7px; color: var(--muted); font-size: .83rem; }
+    #pdf-download { display: inline-flex; align-items: center; min-height: 42px; padding: 8px 14px; border-radius: 10px;
+      background: #653a78; color: #fff; font-size: .84rem; font-weight: 750; text-decoration: none; }
+    #pdf-download:hover { background: var(--accent-hover); }
+    .report-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 9px; margin: 0 0 24px; }
+    .report-metric { padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--wash); min-width: 0; }
+    .report-metric dt { color: var(--accent); font-size: .72rem; font-weight: 750; }
+    .report-metric dd { margin: 5px 0 0; font-size: 1.24rem; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .report-metric small { display: block; margin-top: 2px; color: var(--muted); font-size: .72rem; }
+    .report-section { margin: 21px 0; }
+    .report-section h3 { font: 700 1.35rem/1.18 var(--display); margin-bottom: 7px; }
+    .key-finding { padding: 16px 17px; border-left: 3px solid var(--accent); border-radius: 0 12px 12px 0; background: var(--blush); }
+    .key-finding p { margin-block: 5px; }
+    .status-note { display: flex; gap: 6px 11px; flex-wrap: wrap; align-items: baseline; padding: 13px 0; border-block: 1px solid var(--line); }
+    .status-note strong { font-size: .84rem; color: var(--accent); }
+    .status-note span { color: var(--muted); font-size: .84rem; }
+    .report-details { border-bottom: 1px solid var(--line); padding: 0 0 13px; margin-block: 15px; }
+    .report-details summary { font-size: .96rem; }
+    .report-details pre { font: 12px/1.55 var(--mono); }
+    #report-path { margin: 10px 0; }
+    #raw-report { max-height: 430px; overflow: auto; padding: 12px; border-radius: 9px; background: var(--wash); }
+    #offline-replay { width: auto; min-height: 38px; }
+    .markdown { padding-top: 10px; font-size: .94rem; overflow-wrap: anywhere; }
+    .markdown :is(h1, h2, h3, h4) { font: 700 1.18rem/1.3 var(--display); margin: 14px 0 8px; }
+    .markdown :is(p, ul, ol, blockquote) { margin: 8px 0; }
+    .markdown blockquote { padding-left: 12px; border-left: 2px solid var(--line); }
+    .markdown table, .claims-table { width: 100%; margin: 10px 0; border-collapse: collapse; font-size: .81rem; }
+    .markdown :is(th, td), .claims-table :is(th, td) { padding: 7px 8px; vertical-align: top; text-align: left; border-bottom: 1px solid var(--line); }
+    .markdown th, .claims-table th { background: var(--wash); }
+    .claims-table td:last-child { min-width: 80px; }
+    .claim-explanation { display: block; color: var(--muted); font-size: .76rem; }
+    .filing-list { padding-left: 20px; font-size: .88rem; }
+    .filing-list a { color: var(--accent); }
+    .filing-list a:hover { color: var(--accent-hover); }
     @media (max-width: 740px) {
       .hero, .grid { grid-template-columns: 1fr; }
       .hero::before { inset-inline-start: 30%; }
@@ -262,16 +298,26 @@
           <h3 id="placeholder-title">Your report will appear here</h3>
           <p id="placeholder-detail">Watch each step as the desk runs.</p>
         </div>
-        <details id="log-wrap" hidden>
-          <summary>Exact run log</summary>
-          <pre id="log" tabindex="0" aria-label="Run log"></pre>
-        </details>
         <div id="error" role="alert" hidden></div>
         <div id="fallback-banner" role="alert" hidden>Fallback evidence — not a successful live model-assisted report</div>
         <pre id="fallback-meta" hidden></pre>
         <section id="report-wrap" aria-labelledby="report-title" hidden>
-          <h2 id="report-title">Joined desk final report</h2>
-          <p id="report-path"></p>
+          <header class="report-header">
+            <div>
+              <h2 id="report-title">Joined desk final report</h2>
+              <p id="report-meta"></p>
+            </div>
+            <a id="pdf-download" download hidden>Download PDF</a>
+          </header>
+          <dl id="report-metrics" class="report-metrics" hidden></dl>
+          <section id="report-finding" class="report-section key-finding" hidden>
+            <h3>Key finding</h3>
+            <p id="finding-text"></p>
+            <p id="finding-citation" class="evidence-text"></p>
+          </section>
+          <div id="spinoff-status" class="status-note" hidden>
+            <strong id="spinoff-label"></strong><span id="spinoff-detail"></span>
+          </div>
           <div id="candidates" hidden></div>
           <section id="tracker-summary" aria-labelledby="tracker-title" hidden>
             <h3 id="tracker-title">Spinoff Decision Tracker</h3>
@@ -286,10 +332,45 @@
             <button class="action secondary" type="submit">Calculate and save scenario</button>
             <p id="scenario-result" role="status"></p>
           </form>
-          <button id="offline-replay" class="action secondary" type="button" hidden>Verify offline replay</button>
-          <p id="replay-result" role="status"></p>
-          <pre id="report" tabindex="0" aria-labelledby="report-title"></pre>
+          <section id="report-quarterly" class="report-section" hidden>
+            <h3>Quarterly evidence</h3>
+            <ul id="quarterly-checks" class="filing-list"></ul>
+          </section>
+          <section id="report-verification" class="report-section" hidden>
+            <h3>Verifier marks</h3>
+            <p id="verification-totals" class="evidence-text"></p>
+            <details id="claim-details" class="report-details">
+              <summary>Claim-by-claim review</summary>
+              <table class="claims-table">
+                <thead><tr><th scope="col">Claim</th><th scope="col">Mark</th></tr></thead>
+                <tbody id="claim-rows"></tbody>
+              </table>
+            </details>
+          </section>
+          <details id="analysis-details" class="report-details" hidden>
+            <summary id="analysis-title">Research analysis</summary>
+            <div id="research-analysis" class="markdown"></div>
+          </details>
+          <details id="worksheet-details" class="report-details" hidden>
+            <summary>Spinoff valuation worksheet</summary>
+            <div id="valuation-worksheet" class="markdown"></div>
+          </details>
+          <details id="filing-details" class="report-details" hidden>
+            <summary>SEC filing sources</summary>
+            <ul id="filing-sources" class="filing-list"></ul>
+          </details>
+          <details id="record-details" class="report-details">
+            <summary>Saved files and replay</summary>
+            <pre id="report-path"></pre>
+            <button id="offline-replay" class="action secondary" type="button" hidden>Verify offline replay</button>
+            <p id="replay-result" role="status"></p>
+            <details><summary>Raw Markdown</summary><pre id="raw-report" tabindex="0"></pre></details>
+          </details>
         </section>
+        <details id="log-wrap" class="report-details" hidden>
+          <summary>Exact run log</summary>
+          <pre id="log" tabindex="0" aria-label="Run log"></pre>
+        </details>
       </section>
     </div>
   </main>
@@ -321,8 +402,9 @@
     const fallbackMeta = document.querySelector('#fallback-meta');
     const reportWrap = document.querySelector('#report-wrap');
     const reportTitle = document.querySelector('#report-title');
-    const report = document.querySelector('#report');
+    const report = document.querySelector('#raw-report');
     const reportPath = document.querySelector('#report-path');
+    const pdfDownload = document.querySelector('#pdf-download');
 
     function setStatus(value) {
       const state = value.toLowerCase();
@@ -355,6 +437,7 @@
       fallbackBanner.hidden = true;
       fallbackMeta.hidden = true;
       reportWrap.hidden = true;
+      reportWrap.querySelectorAll('details').forEach((detail) => { detail.open = false; });
       candidates.hidden = true;
       candidates.replaceChildren();
       trackerSummary.hidden = true;
@@ -363,6 +446,7 @@
       replayButton.hidden = true;
       replayResult.textContent = '';
       activeRun = null;
+      pdfDownload.hidden = true;
       reportTitle.textContent = 'Joined desk final report';
       placeholderTitle.textContent = saved ? 'Opening saved evidence' : 'Waiting for the first step';
       placeholderDetail.textContent = saved ? 'Loading the report and worksheet.' : 'Run steps will appear as they start.';
@@ -387,6 +471,81 @@
     function showScenario(data) {
       increment.value = data.incremental_cost_usd_millions;
       scenarioResult.textContent = `${data.label}. Cash flow: ${data.scenario_cash_flow_usd_millions} USD million. Low-case value: ${Number(data.low_value_per_share_usd).toFixed(2)} USD per share.`;
+    }
+
+    function node(tag, text) {
+      const element = document.createElement(tag);
+      element.textContent = text || '';
+      return element;
+    }
+
+    function showReport(data, runId) {
+      const brief = data.brief;
+      if (!brief) return;
+      reportTitle.textContent = brief.title;
+      const date = brief.date ? new Intl.DateTimeFormat('en-US', {dateStyle: 'medium', timeZone: 'UTC'})
+        .format(new Date(brief.date + 'T12:00:00Z')) : '';
+      document.querySelector('#report-meta').textContent = [
+        brief.ticker === brief.title ? '' : brief.ticker, date, brief.coverage
+      ].filter(Boolean).join(' · ');
+      pdfDownload.href = `/api/runs/${runId}/report.pdf`;
+      pdfDownload.hidden = false;
+      report.textContent = data.report;
+      reportPath.textContent = (data.report_path || data.fallback_report_path || '').replace(/^.*\/runs\//, 'runs/');
+      placeholder.hidden = true;
+      reportWrap.hidden = false;
+
+      const metrics = document.querySelector('#report-metrics');
+      metrics.replaceChildren(...brief.metrics.map((metric) => {
+        const card = node('div');
+        card.className = 'report-metric';
+        card.append(node('dt', metric.label), node('dd', metric.value), node('small', metric.detail));
+        return card;
+      }));
+      metrics.hidden = !brief.metrics.length;
+      document.querySelector('#report-finding').hidden = !brief.finding.text;
+      document.querySelector('#finding-text').textContent = brief.finding.text || '';
+      document.querySelector('#finding-citation').textContent = brief.finding.citation || '';
+      document.querySelector('#spinoff-status').hidden = !brief.spinoff.status;
+      document.querySelector('#spinoff-label').textContent = brief.spinoff.status
+        ? `${brief.ticker === 'SCREEN' ? 'Screen result' : 'Spinoff valuation'} · ${brief.spinoff.status}` : '';
+      document.querySelector('#spinoff-detail').textContent = brief.spinoff.detail || '';
+      document.querySelector('#report-quarterly').hidden = !brief.quarterly.length;
+      document.querySelector('#quarterly-checks').replaceChildren(...brief.quarterly.map((check) =>
+        node('li', `${check.label} · ${check.detail}`)));
+      document.querySelector('#report-verification').hidden = !brief.verification;
+      document.querySelector('#verification-totals').textContent = brief.verification
+        ? ['correct', 'wrong', 'unsupported'].map((mark) => `${brief.verification[mark] ?? 0} ${mark}`).join(' · ') : '';
+      document.querySelector('#claim-details').hidden = !brief.claims.length;
+      document.querySelector('#claim-rows').replaceChildren(...brief.claims.map((claim) => {
+        const row = node('tr');
+        const statement = node('td', `${claim.id} · ${claim.statement}`);
+        const detail = node('span', [claim.reported, claim.reason, claim.correction].filter(Boolean).join(' · '));
+        detail.className = 'claim-explanation';
+        statement.append(detail);
+        row.append(statement, node('td', claim.mark));
+        return row;
+      }));
+      document.querySelector('#filing-details').hidden = !brief.filings.length;
+      document.querySelector('#filing-sources').replaceChildren(...brief.filings.map((filing) => {
+        const item = node('li');
+        const label = [filing.label, filing.accession].filter(Boolean).join(' · ');
+        if (filing.url) {
+          const link = node('a', label);
+          link.href = filing.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          item.append(link);
+        } else item.textContent = label;
+        return item;
+      }));
+      // These fragments are rendered server-side with raw HTML and images disabled.
+      document.querySelector('#analysis-details').hidden = !brief.analysis_html;
+      document.querySelector('#analysis-title').textContent = data.kind === 'fallback'
+        ? 'Saved fallback report and worksheet' : 'Research analysis';
+      document.querySelector('#research-analysis').innerHTML = brief.analysis_html;
+      document.querySelector('#worksheet-details').hidden = !brief.worksheet_html;
+      document.querySelector('#valuation-worksheet').innerHTML = brief.worksheet_html;
     }
 
     function showTracker(data) {
@@ -487,12 +646,7 @@
           activeRun = runId;
           showTracker(item);
           replayButton.hidden = false;
-          if (item.saved) reportTitle.textContent = 'Joined desk report from saved evidence';
-          placeholder.hidden = true;
-          report.textContent = item.report;
-          reportPath.textContent = item.report_path;
-          reportWrap.hidden = false;
-          report.scrollTop = 0;
+          showReport(item, runId);
           setBusy(false);
           stream.close();
         }
@@ -511,11 +665,7 @@
             `Missing outputs: ${item.missing_outputs.join(', ')}`
           ].join('\n');
           fallbackMeta.hidden = false;
-          reportTitle.textContent = 'Saved fallback report and worksheet';
-          report.textContent = item.report;
-          reportPath.textContent = item.fallback_report_path;
-          reportWrap.hidden = false;
-          report.scrollTop = 0;
+          showReport(item, runId);
           setBusy(false);
           stream.close();
         }
@@ -566,6 +716,29 @@
     fallbackButton.addEventListener('click', () => {
       if (ticker.reportValidity()) startRequest(true);
     });
+
+    async function openSavedReport(name) {
+      resetWorkspace(true);
+      setBusy(true);
+      try {
+        const response = await fetch(`/api/reports/${encodeURIComponent(name)}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail);
+        activeRun = data.run_id;
+        setStatus('Complete');
+        showTracker(data);
+        showReport(data, activeRun);
+        log.textContent = data.log;
+        logWrap.hidden = !data.log;
+        replayButton.hidden = false;
+        setBusy(false);
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    const savedReport = new URLSearchParams(location.search).get('report');
+    if (savedReport) openSavedReport(savedReport);
   </script>
 </body>
 </html>

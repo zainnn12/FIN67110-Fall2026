@@ -12,6 +12,8 @@ Read the income statement first, followed by the cash-flow statement and balance
 
 Use only XBRL facts from the facts step; income statement, balance-sheet, and cash-flow lines from the filing step; ratios from the calculator step; supplied peer-company facts; supplied share price and its date; and the earnings release.
 
+In the quarterly section, use the deterministic Step 6 values and their stated source. Cite an SEC fallback with its own accession, tag, and period. List unavailable or conflicting metrics in limitations and continue with the other supported evidence.
+
 ## 4. Criteria this role scores
 
 Score each criterion from 1 to 5: 1 means weak, 3 means mixed, and 5 means strong. Show number, arithmetic, source, and period for each score.

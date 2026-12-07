@@ -45,6 +45,14 @@ class RoleWorkflowError(RuntimeError):
     """A concise error from the model-driven workflow."""
 
 
+class InvalidRoleOutput(RoleWorkflowError):
+    """A completed role reply cannot be used as structured output."""
+
+
+class PurdueRequestTimeout(RoleWorkflowError):
+    """The Purdue model request exceeded the client's wait time."""
+
+
 class StructuredRoleClient(Protocol):
     """Interface used by the workflow and its unit tests."""
 
@@ -428,8 +436,6 @@ class PurdueRoleClient:
         schema_name: str,
         output_schema: Mapping[str, Any],
     ) -> dict[str, Any]:
-        import requests
-
         validate_role_request(request)
         print(f"\nRole: {role}")
         body = {
@@ -444,8 +450,48 @@ class PurdueRoleClient:
             },
             "stream": False,
         }
-        if self.model == DEFAULT_PURDUE_MODEL and role == ROLE_FINANCIAL:
-            body.update(max_tokens=6000, reasoning_effort="low")
+        if self.model == DEFAULT_PURDUE_MODEL and role in {ROLE_RESEARCH, ROLE_FINANCIAL}:
+            body["reasoning_effort"] = "low"
+            if role == ROLE_FINANCIAL:
+                body["max_tokens"] = 6000
+        try:
+            return self._structured_reply(role, schema_name, body, output_schema)
+        except PurdueRequestTimeout:
+            print(f"{role} timed out waiting for Purdue GenAI. Retrying this model call once.")
+            retry_body = body
+        except InvalidRoleOutput:
+            print(f"{role} received an unusable structured reply. Retrying once.")
+            retry_body = {
+                **body,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            instructions + "\n\nReturn one complete JSON object matching "
+                            "the supplied schema. Return only JSON."
+                        ),
+                    },
+                    body["messages"][1],
+                ],
+            }
+        try:
+            return self._structured_reply(role, schema_name, retry_body, output_schema)
+        except PurdueRequestTimeout:
+            raise RoleWorkflowError(
+                f"{role} timed out waiting for Purdue GenAI after two attempts."
+            ) from None
+        except InvalidRoleOutput as exc:
+            raise RoleWorkflowError(f"{exc} Purdue GenAI still returned unusable output after one retry.") from None
+
+    def _structured_reply(
+        self,
+        role: str,
+        schema_name: str,
+        body: Mapping[str, Any],
+        output_schema: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        import requests
+
         try:
             response = requests.post(
                 PURDUE_CHAT_COMPLETIONS,
@@ -455,7 +501,7 @@ class PurdueRoleClient:
                 allow_redirects=False,
             )
         except requests.Timeout:
-            raise RoleWorkflowError(f"{role} timed out waiting for Purdue GenAI.") from None
+            raise PurdueRequestTimeout(f"{role} timed out waiting for Purdue GenAI.") from None
         except requests.RequestException:
             raise RoleWorkflowError(f"{role} could not reach Purdue GenAI.") from None
 
@@ -496,18 +542,22 @@ class PurdueRoleClient:
             raise RoleWorkflowError(f"{role} received no usable Purdue GenAI output for {schema_name}.") from None
         if not finished or not isinstance(content, str):
             raise RoleWorkflowError(f"{role} Purdue GenAI response did not complete {schema_name}.")
-        return _parse_role_output(role, content)
+        fenced = re.fullmatch(r"\s*```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```\s*", content, re.I)
+        result = _parse_role_output(role, fenced.group(1) if fenced else content)
+        if any(field not in result for field in output_schema.get("required", ())):
+            raise InvalidRoleOutput(f"{role} omitted required JSON fields for {schema_name}.")
+        return result
 
 
 def _parse_role_output(role: str, text: str) -> dict[str, Any]:
     if not text:
-        raise RoleWorkflowError(f"{role} returned no structured text output.")
+        raise InvalidRoleOutput(f"{role} returned no structured text output.")
     try:
         parsed = json.loads(text)
     except json.JSONDecodeError:
-        raise RoleWorkflowError(f"{role} returned invalid JSON.") from None
+        raise InvalidRoleOutput(f"{role} returned invalid JSON.") from None
     if not isinstance(parsed, dict):
-        raise RoleWorkflowError(f"{role} returned a non-object JSON value.")
+        raise InvalidRoleOutput(f"{role} returned a non-object JSON value.")
     return parsed
 
 

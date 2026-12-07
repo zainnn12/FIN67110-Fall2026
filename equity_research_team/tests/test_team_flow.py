@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
+from equity_research_data import parse_quarterly_release_metrics, reconcile_quarterly_release_metrics
 from equity_research_team.team_flow import EquityResearchTeamFlow
 
 
@@ -187,6 +188,11 @@ class DummyDesk:
     def ensure_fact_set(self):
         return self.fact_set
 
+    def ensure_quarterly_metrics(self):
+        return reconcile_quarterly_release_metrics(
+            parse_quarterly_release_metrics(self.release_text, allow_partial=True), {}, None
+        )
+
     def _step(self, number):
         self.steps.append(number)
         run_dir = self.ensure_output_dir()
@@ -280,6 +286,23 @@ def test_fixed_flow_runs_all_nodes_and_mandatory_verifier(tmp_path):
     assert (verified.parent / "nodes" / "06_verifier_input.json").is_file()
     assert client.calls[-1][0] == "Verifier"
     assert (verified.parent / "equity_research_report.md").read_text().count("Insight:") == 3
+
+
+def test_flow_reaches_verifier_with_incomplete_quarterly_evidence(tmp_path):
+    desk = DummyDesk(tmp_path / "run")
+    # Remove the standard GAAP row while keeping the reported revenue and the
+    # original filing line numbers used by the stub roles.
+    desk.release_text = desk.release_text.replace("NET INCOME PER SHARE", "Adjusted earnings per share")
+    assert desk.ensure_quarterly_metrics().gaap_diluted_eps is None
+    client = StubRoleClient()
+    flow = EquityResearchTeamFlow(desk=desk, role_client=client)
+    verified = Path(flow.kickoff(inputs={"ticker": "TEST", "model": "stub"}))
+
+    quarter = flow.state.financial_request["context"]["step_6_quarter"]
+    assert quarter["evidence_checks"]["gaap_diluted_eps"].startswith("unavailable")
+    assert any("Current-quarter revenue" in line for line in quarter["deterministic_output"])
+    assert verified.is_file()
+    assert client.calls[-1][0] == "Verifier"
 
 
 def test_one_correction_pass_never_runs_a_role_more_than_twice(tmp_path):

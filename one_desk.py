@@ -89,6 +89,18 @@ def assemble_final(run_dir:Path,team_dir:Path|None,worksheet_path:Path|None,tick
         lines.extend([worksheet_path.read_text().rstrip(),""])
     else:
         lines.append("not applicable: screen has no ranked ticker.")
+    if team_dir:
+        quarterly = read_json(team_dir / "quarterly_release_evidence.json", {})
+        checks = quarterly.get("resolved", {}).get("checks", {})
+        if checks:
+            lines.extend(["", "## Quarterly evidence", ""])
+            for key, label in (("revenue", "Revenue"), ("gaap_diluted_eps", "GAAP diluted EPS")):
+                if key in checks:
+                    lines.append(f"- {label} — {checks[key]}.")
+            evidence_path = team_dir / "quarterly_release_evidence.json"
+            if team_dir.is_relative_to(run_dir):
+                evidence_path = evidence_path.relative_to(run_dir)
+            lines.append(f"\nSaved source comparison: {evidence_path}")
     for artifact in ("screen_next_checks.md", "decision_tracker.md", "factor_check_v2.md"):
         path = run_dir / artifact
         if path.is_file():

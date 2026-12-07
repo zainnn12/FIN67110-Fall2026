@@ -15,6 +15,11 @@ MARK_CORRECT = "correct"
 MARK_WRONG = "wrong"
 MARK_UNSUPPORTED = "unsupported"
 
+# Leave room for provider message framing, the response schema, and the reply.
+SEMANTIC_REQUEST_BYTES = 28_000
+SEMANTIC_BATCH_CLAIMS = 32
+SEMANTIC_EVIDENCE_BYTES = 5_000
+
 VERIFIER_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -693,34 +698,67 @@ def run_deterministic_checks(
             _find_unsupported_correction(claim, records, filing_texts)
 
 
-def _semantic_request(
-    report: str,
-    claims: Sequence[VerificationClaim],
-    facts: Mapping[str, Any],
-) -> dict[str, Any]:
+def _bounded_text(text: str, budget: int) -> str:
+    encoded = text.encode("utf-8")
+    if len(encoded) <= budget:
+        return text
+    return encoded[: budget - 3].decode("utf-8", errors="ignore") + "…"
+
+
+def _semantic_line_excerpt(
+    claim: VerificationClaim, filing_texts: Mapping[str, str], report_line: str
+) -> str:
+    if len(claim.evidence.encode("utf-8")) <= SEMANTIC_EVIDENCE_BYTES:
+        return claim.evidence
+
+    # Model-written citations sometimes describe a very broad range and name
+    # the precise lines in their accompanying quote. Keep the actual saved
+    # text at those precise locations, as well as rows matching claim amounts.
+    explicit = {int(line) for line in re.findall(r"\(lines?\s+(\d+)\)", report_line, re.I)}
+    reported = _number_token(claim.reported)
+    targets = [reported, *_numeric_tokens(claim.statement)[:12]] if reported else []
+    excerpts: list[str] = []
+    for name, text in _filing_candidates(filing_texts, claim.accession_number, claim.statement):
+        lines = text.splitlines()
+        cited = [
+            (start, end) for start, end in claim.line_ranges if 1 <= start <= end <= len(lines)
+        ]
+        exact = sorted(
+            number for number in explicit if any(start <= number <= end for start, end in cited)
+        )
+        matches: dict[Decimal, int] = {}
+        for start, end in cited:
+            for number in range(start, end + 1):
+                tokens = _numeric_tokens(lines[number - 1])
+                for target in targets:
+                    if target.value in matches:
+                        continue
+                    if any(
+                        _equivalent(target.value, token.value, _rounding_tolerance(target))
+                        for token in tokens
+                    ):
+                        matches[target.value] = number
+        selected = list(dict.fromkeys([*exact, *matches.values(), *(start for start, _ in cited)]))
+        excerpts.extend(
+            f"{name}, line {number}: {_bounded_text(lines[number - 1], 650)}"
+            for number in selected[:8]
+        )
+    if not excerpts:
+        return _bounded_text(claim.evidence, SEMANTIC_EVIDENCE_BYTES)
+    return _bounded_text(
+        "Selected saved lines from the broader cited range:\n" + "\n".join(excerpts),
+        SEMANTIC_EVIDENCE_BYTES,
+    )
+
+
+def _semantic_request(checks: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {
         "task": (
             "Check whether each cited line or fact states the reported number for the "
             "reported period and definition. Skip the Investment Advisor thesis."
         ),
         "context": {
-            "compiled_report": report,
-            "saved_filing_texts": {
-                claim.claim_id: claim.evidence for claim in claims if claim.evidence
-            },
-            "saved_facts": facts,
-            "deterministic_checks": [
-                {
-                    "claim_id": claim.claim_id,
-                    "statement": claim.statement,
-                    "reported": claim.reported,
-                    "source_kind": claim.source_kind,
-                    "deterministic_mark": claim.deterministic_mark,
-                    "deterministic_reason": claim.deterministic_reason,
-                    "evidence": claim.evidence,
-                }
-                for claim in claims
-            ],
+            "deterministic_checks": list(checks),
         },
         "expected_output": {
             "checks": (
@@ -729,6 +767,40 @@ def _semantic_request(
             )
         },
     }
+
+
+def _semantic_requests(
+    report: str, claims: Sequence[VerificationClaim], filing_texts: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    report_lines = report.splitlines()
+    requests: list[dict[str, Any]] = []
+    batch: list[dict[str, Any]] = []
+    for claim in claims:
+        source_line = report_lines[claim.report_line - 1]
+        check = {
+            "claim_id": claim.claim_id,
+            "statement": _bounded_text(claim.statement, 2200),
+            "report_line": claim.report_line,
+            "reported": _bounded_text(claim.reported, 180),
+            "source_kind": claim.source_kind,
+            "cited_context": _bounded_text(source_line, 2800),
+            "deterministic_mark": claim.deterministic_mark,
+            "deterministic_reason": claim.deterministic_reason,
+            "evidence": (
+                _semantic_line_excerpt(claim, filing_texts, source_line)
+                if claim.source_kind == "line"
+                else _bounded_text(claim.evidence, SEMANTIC_EVIDENCE_BYTES)
+            ),
+        }
+        candidate = _semantic_request([*batch, check])
+        size = len(json.dumps(candidate, ensure_ascii=False).encode("utf-8"))
+        if batch and (len(batch) >= SEMANTIC_BATCH_CLAIMS or size > SEMANTIC_REQUEST_BYTES):
+            requests.append(_semantic_request(batch))
+            batch = []
+        batch.append(check)
+    if batch or not requests:
+        requests.append(_semantic_request(batch))
+    return requests
 
 
 def _apply_semantic_checks(
@@ -831,7 +903,7 @@ def verify_run(
     report = report_path.read_text(encoding="utf-8")
     claims = extract_numeric_claims(report)
     run_deterministic_checks(claims, filing_texts, facts)
-    request = _semantic_request(report, claims, facts)
+    requests = _semantic_requests(report, claims, filing_texts)
 
     nodes_dir = output_dir / "nodes"
     _write_json(
@@ -840,16 +912,28 @@ def verify_run(
             "compiled_report": report,
             "saved_filing_texts": filing_texts,
             "saved_facts": facts,
-            "model_request": request,
+            **({"model_request": requests[0]} if len(requests) == 1 else {"model_requests": requests}),
         },
     )
-    semantic_output = semantic_client.call(
-        role="Verifier",
-        instructions=verifier_instructions,
-        request=request,
-        schema_name="verifier_output",
-        output_schema=VERIFIER_OUTPUT_SCHEMA,
-    )
+    checks = []
+    for index, request in enumerate(requests, start=1):
+        if len(requests) > 1:
+            print(f"Verifier batch {index}/{len(requests)}")
+        reply = semantic_client.call(
+            role="Verifier",
+            instructions=verifier_instructions,
+            request=request,
+            schema_name="verifier_output",
+            output_schema=VERIFIER_OUTPUT_SCHEMA,
+        )
+        batch_ids = {item["claim_id"] for item in request["context"]["deterministic_checks"]}
+        if not isinstance(reply.get("checks"), list):
+            raise ValueError(f"Verifier batch {index} did not return a checks list.")
+        checks.extend(
+            check for check in reply["checks"]
+            if isinstance(check, Mapping) and str(check.get("claim_id", "")) in batch_ids
+        )
+    semantic_output = {"checks": checks}
     _apply_semantic_checks(claims, semantic_output)
     output_payload = {
         "claims": [asdict(claim) for claim in claims],
@@ -857,6 +941,7 @@ def verify_run(
             mark: sum(claim.final_mark == mark for claim in claims)
             for mark in (MARK_CORRECT, MARK_WRONG, MARK_UNSUPPORTED)
         },
+        "semantic_batch_count": len(requests),
         "semantic_output": semantic_output,
     }
     _write_json(nodes_dir / "06_verifier_output.json", output_payload)

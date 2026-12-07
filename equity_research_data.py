@@ -18,7 +18,7 @@ import sys
 import time
 import unicodedata
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -113,18 +113,29 @@ class FactDefinition:
 
 @dataclass(frozen=True)
 class ReleaseMetricPair:
-    """Current and prior-year-quarter values from one release table row."""
+    """Current and prior-year-quarter values with their source."""
 
     current: Decimal
     prior: Decimal
     source_line: str
     unit: str | None = None
+    period_ends: tuple[date, date] | None = None
+    fact: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
 class QuarterlyReleaseMetrics:
-    revenue: ReleaseMetricPair
-    gaap_diluted_eps: ReleaseMetricPair
+    revenue: ReleaseMetricPair | None
+    gaap_diluted_eps: ReleaseMetricPair | None
+    period_ends: tuple[date, date] | None = None
+    checks: dict[str, str] = field(default_factory=dict)
+    filing_facts: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ReleaseQuarterColumns:
+    indexes: tuple[int, int] = (0, 1)
+    period_ends: tuple[date, date] | None = None
 
 
 FACT_DEFINITIONS: tuple[FactDefinition, ...] = (
@@ -1175,13 +1186,21 @@ RELEASE_UNIT_RE = re.compile(
     re.IGNORECASE,
 )
 RELEASE_PERIOD_HEADING_RE = re.compile(
-    r"^(?:for\s+the\s+)?(?:(?P<quarter>three\s+months|(?:fiscal\s+)?quarters?)|"
-    r"(?:six|nine|twelve)\s+months|(?:fiscal\s+)?years?)"
+    r"^(?:for\s+the\s+)?(?:(?P<quarter>three\s+months|"
+    r"(?:fiscal\s+)?(?:(?:first|second|third|fourth)\s+)?quarters?|"
+    r"(?:12|13|14|16|17)\s+weeks)|(?:six|nine|twelve)\s+months|"
+    r"(?:24|26|28|36|39|40|42|48|52|53)\s+weeks|(?:fiscal\s+)?years?)"
     r"(?:\s+and\s+[a-z\s]{1,35})?\s+ended\b",
     re.IGNORECASE,
 )
+RELEASE_INCOME_STATEMENT_RE = re.compile(
+    r"\bconsolidated\s+statements?\s+of\s+"
+    r"(?:income|operations|earnings|comprehensive\s+income)\b",
+    re.IGNORECASE,
+)
 RELEASE_EPS_SECTION_HEADING_RE = re.compile(
-    r"\b(?:net\s+income|(?:net\s+)?loss|earnings?)\s+per\s+"
+    r"\b(?:net\s+income|(?:net\s+)?loss|earnings?)"
+    r"(?:\s+attributable\s+to\s+[^|]{1,100}?)?\s+per\s+"
     r"(?:common\s+)?shares?\b",
     re.IGNORECASE,
 )
@@ -1194,17 +1213,117 @@ RELEASE_SHARE_COUNT_SECTION_RE = re.compile(
     re.IGNORECASE,
 )
 RELEASE_EPS_ABBREVIATION_RE = re.compile(r"\bEPS\b", re.IGNORECASE)
+RELEASE_DATE_RE = re.compile(
+    r"\b(?:20\d{2}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/20\d{2}|"
+    r"[a-z]{3,9}\.?\s+\d{1,2},?\s+20\d{2})\b",
+    re.IGNORECASE,
+)
 
 
-def _release_table_values(line: str) -> tuple[list[Decimal], list[str]]:
+def _release_header_dates(line: str) -> tuple[date, ...]:
+    dates = []
+    for value in RELEASE_DATE_RE.findall(line):
+        normalized = re.sub(r"\bSept\b", "Sep", value.replace(".", "").replace(",", ""), flags=re.I)
+        for pattern in ("%Y-%m-%d", "%m/%d/%Y", "%B %d %Y", "%b %d %Y"):
+            try:
+                dates.append(datetime.strptime(normalized, pattern).date())
+                break
+            except ValueError:
+                continue
+    return tuple(dates)
+
+
+def _release_dates_under_years(groups: Sequence[re.Match[str]], lines: Sequence[str]) -> tuple[date, ...]:
+    for line in lines:
+        years = [cell.strip() for cell in line.split("|")]
+        if len(years) != 2 * len(groups) or not all(re.fullmatch(r"20\d{2}", year) for year in years):
+            continue
+        dates = []
+        for column, year in enumerate(years):
+            month_day = groups[column // 2].string[groups[column // 2].end():].strip()
+            parsed = _release_header_dates(f"{month_day} {year}")
+            if len(parsed) != 1:
+                break
+            dates.extend(parsed)
+        if len(dates) == len(years):
+            return tuple(dates)
+    return ()
+
+
+def _release_quarter_headers(lines: Sequence[str]) -> dict[int, ReleaseQuarterColumns | None]:
+    headers: dict[int, ReleaseQuarterColumns | None] = {}
+    for index, line in enumerate(lines):
+        groups = [
+            match
+            for cell in line.split("|")
+            if (match := RELEASE_PERIOD_HEADING_RE.match(cell.strip()))
+        ]
+        if not groups:
+            continue
+        quarter = next((pos for pos, group in enumerate(groups) if group["quarter"]), None)
+        headers[index] = None
+        if quarter is None:
+            continue
+        dates = next(
+            (
+                parsed
+                for candidate in lines[index : index + 5]
+                if len(parsed := _release_header_dates(candidate)) >= 2
+            ),
+            (),
+        )
+        if not dates:
+            dates = _release_dates_under_years(groups, lines[index + 1 : index + 4])
+        if not dates:
+            if quarter == 0 and not _release_header_dates(line):
+                headers[index] = ReleaseQuarterColumns()
+            continue
+        if all(group["quarter"] for group in groups):
+            start, stop = 0, len(dates)
+        elif len(dates) == len(groups) * 2:
+            start, stop = 2 * quarter, 2 * quarter + 2
+        elif len(groups) == 1:
+            start, stop = 0, len(dates)
+        else:
+            # Some statements include the intervening quarter. The first date
+            # repeats when the table switches to year-to-date or annual amounts.
+            boundaries = [pos for pos, end in enumerate(dates) if end == dates[0]]
+            if len(boundaries) != len(groups):
+                continue
+            boundaries.append(len(dates))
+            if any(right - left < 2 for left, right in zip(boundaries, boundaries[1:])):
+                continue
+            start, stop = boundaries[quarter : quarter + 2]
+        current = max(dates[start:stop])
+        current_columns = [pos for pos in range(start, stop) if dates[pos] == current]
+        prior_columns = [
+            pos
+            for pos in range(start, stop)
+            if 330 <= (current - dates[pos]).days <= 400
+        ]
+        if len(current_columns) == 1 and len(prior_columns) == 1:
+            now, prior = current_columns[0], prior_columns[0]
+            headers[index] = ReleaseQuarterColumns((now, prior), (current, dates[prior]))
+    return headers
+
+
+def _quarter_columns(
+    headers: dict[int, ReleaseQuarterColumns | None], index: int
+) -> ReleaseQuarterColumns | None:
+    for position in range(index - 1, max(-1, index - 41), -1):
+        if position in headers:
+            return headers[position]
+    return ReleaseQuarterColumns()
+
+
+def _release_table_values(line: str) -> list[tuple[Decimal | None, str | None]]:
     """Return non-percentage numeric cells after a release row label."""
 
     cells = line.split("|")
     if len(cells) < 3:
-        return [], []
+        return []
 
-    values: list[Decimal] = []
-    units: list[str] = []
+    values: list[tuple[Decimal | None, str | None]] = []
     for index, raw_cell in enumerate(cells[1:], start=1):
         cell = clean_inline_text(raw_cell)
         next_cell = (
@@ -1213,6 +1332,9 @@ def _release_table_values(line: str) -> tuple[list[Decimal], list[str]]:
             else ""
         )
         if "%" in cell or re.fullmatch(r"%\)?", next_cell):
+            continue
+        if cell.casefold() in {"—", "–", "-", "n/a", "na"}:
+            values.append((None, None))
             continue
         match = RELEASE_NUMBER_CELL_RE.fullmatch(cell)
         if match is None:
@@ -1223,11 +1345,9 @@ def _release_table_values(line: str) -> tuple[list[Decimal], list[str]]:
             continue
         if match.group("sign") or match.group("outer_open") or match.group("inner_open"):
             value = -value
-        values.append(value)
         scale = match.group("scale")
-        if scale:
-            units.append(scale.lower().rstrip("s"))
-    return values, units
+        values.append((value, scale.lower().rstrip("s") if scale else None))
+    return values
 
 
 def _release_row_label(line: str) -> str:
@@ -1257,25 +1377,16 @@ def _nearest_release_eps_section(
     return None
 
 
-def _release_context_score(lines: Sequence[str], index: int) -> int | None:
+def _release_context_score(lines: Sequence[str], index: int) -> int:
     context_lines = lines[max(0, index - 40) : index]
-    period = next(
-        (match for line in reversed(context_lines)
-         if (match := RELEASE_PERIOD_HEADING_RE.match(line))),
-        None,
-    )
-    if period is not None and period.group("quarter") is None:
-        return None
-
     context = " ".join(context_lines).casefold()
     score = 0
-    if re.search(
-        r"consolidated\s+statements?\s+of\s+"
-        r"(?:income|operations|earnings|comprehensive\s+income)",
-        context,
-    ):
+    if RELEASE_INCOME_STATEMENT_RE.search(context):
         score += 100
-    if period is not None or re.search(r"\b(?:three\s+months|quarter)\s+ended\b", context):
+    if any(
+        (match := RELEASE_PERIOD_HEADING_RE.match(line)) and match["quarter"]
+        for line in context_lines
+    ):
         score += 20
     if re.search(r"\b(?:reconciliation|non[\s-]?gaap|adjusted\s+eps)\b", context):
         score -= 40
@@ -1298,104 +1409,272 @@ def _release_value_unit(
     return None
 
 
-def _select_release_revenue(lines: Sequence[str]) -> ReleaseMetricPair | None:
+def _release_metric_pair(
+    lines: Sequence[str],
+    index: int,
+    headers: dict[int, ReleaseQuarterColumns | None],
+    *,
+    monetary_total: bool = False,
+) -> ReleaseMetricPair | None:
+    columns = _quarter_columns(headers, index)
+    if columns is None:
+        return None
+    values = _release_table_values(lines[index])
+    if len(values) <= max(columns.indexes):
+        return None
+    (current, current_unit), (prior, prior_unit) = (values[pos] for pos in columns.indexes)
+    if current is None or prior is None:
+        return None
+    inline_units = [unit for unit in (current_unit, prior_unit) if unit]
+    if len(set(inline_units)) > 1:
+        return None
+    return ReleaseMetricPair(
+        current, prior, lines[index],
+        _release_value_unit(lines, index, inline_units) if monetary_total else None,
+        columns.period_ends,
+    )
+
+
+def _select_release_revenue(
+    lines: Sequence[str], headers: dict[int, ReleaseQuarterColumns | None]
+) -> ReleaseMetricPair | None:
     candidates: list[tuple[int, int, ReleaseMetricPair]] = []
     for index, line in enumerate(lines):
         label = _release_row_label(line)
         if NON_GAAP_LABEL_RE.search(label) or not REVENUE_ROW_LABEL_RE.fullmatch(label):
             continue
-        values, inline_units = _release_table_values(line)
-        if len(values) < 2:
+        pair = _release_metric_pair(lines, index, headers, monetary_total=True)
+        if pair is None:
             continue
         label_folded = label.casefold()
         label_score = 40 if "revenue" in label_folded else 20
         if label_folded.startswith("total "):
             label_score += 20
-        context_score = _release_context_score(lines, index)
-        if context_score is None:
-            continue
-        score = context_score + label_score
-        candidates.append(
-            (
-                score,
-                -index,
-                ReleaseMetricPair(
-                    current=values[0],
-                    prior=values[1],
-                    source_line=line,
-                    unit=_release_value_unit(lines, index, inline_units),
-                ),
-            )
-        )
+        score = _release_context_score(lines, index) + label_score
+        candidates.append((score, -index, pair))
     return max(candidates, default=(0, 0, None), key=lambda item: item[:2])[2]
 
 
 def _select_release_gaap_diluted_eps(
-    lines: Sequence[str],
+    lines: Sequence[str], headers: dict[int, ReleaseQuarterColumns | None]
 ) -> ReleaseMetricPair | None:
     candidates: list[tuple[int, int, ReleaseMetricPair]] = []
     for index, line in enumerate(lines):
         label = _release_row_label(line)
-        is_bare_diluted = bool(re.fullmatch(r"diluted", label, re.IGNORECASE))
-        if NON_GAAP_LABEL_RE.search(label) or (
-            not is_bare_diluted and not DILUTED_EPS_LINE_RE.search(label)
-        ):
+        if NON_GAAP_LABEL_RE.search(label):
             continue
         label_folded = label.casefold()
-        if is_bare_diluted:
+        if label_folded == "diluted":
             is_per_share = _nearest_release_eps_section(lines, index) == "gaap"
-        else:
+        elif DILUTED_EPS_LINE_RE.search(label):
             is_per_share = "eps" in label_folded or (
                 "per" in label_folded
                 and "share" in label_folded
                 and re.search(r"\b(?:earnings?|income|loss)\b", label, re.IGNORECASE)
             )
+        else:
+            is_per_share = (
+                index > 0
+                and lines[index - 1].casefold() == "diluted"
+                and RELEASE_EPS_SECTION_HEADING_RE.search(label)
+                and any(
+                    RELEASE_INCOME_STATEMENT_RE.search(heading)
+                    for heading in lines[max(0, index - 40) : index]
+                )
+                and _nearest_release_eps_section(lines, index) not in {"non_gaap", "share_count"}
+            )
         if not is_per_share:
             continue
-        values, _ = _release_table_values(line)
-        if len(values) < 2:
+        pair = _release_metric_pair(lines, index, headers)
+        if pair is None:
             continue
         score = _release_context_score(lines, index)
-        if score is None:
-            continue
         if re.search(r"\bGAAP\b", label, re.IGNORECASE):
             score += 20
         if label_folded.startswith("diluted"):
             score += 10
-        candidates.append(
-            (
-                score,
-                -index,
-                ReleaseMetricPair(
-                    current=values[0],
-                    prior=values[1],
-                    source_line=line,
-                ),
-            )
-        )
+        candidates.append((score, -index, pair))
     return max(candidates, default=(0, 0, None), key=lambda item: item[:2])[2]
 
 
-def parse_quarterly_release_metrics(text: str) -> QuarterlyReleaseMetrics:
+def parse_quarterly_release_metrics(
+    text: str, *, allow_partial: bool = False
+) -> QuarterlyReleaseMetrics:
     lines = [
         clean_inline_text(raw_line)
         for raw_line in text.splitlines()
         if clean_inline_text(raw_line)
     ]
-    revenue = _select_release_revenue(lines)
-    if revenue is None:
+    headers = _release_quarter_headers(lines)
+    revenue = _select_release_revenue(lines, headers)
+    if revenue is None and not allow_partial:
         raise DeskError(
             "No release table row with current and prior quarterly revenue was found."
         )
-    diluted_eps = _select_release_gaap_diluted_eps(lines)
-    if diluted_eps is None:
+    diluted_eps = _select_release_gaap_diluted_eps(lines, headers)
+    if diluted_eps is None and not allow_partial:
         raise DeskError(
             "No release table row with current and prior GAAP diluted EPS was found; "
             "adjusted and non-GAAP rows are excluded."
         )
+    periods = {
+        pair.period_ends for pair in (revenue, diluted_eps) if pair and pair.period_ends
+    }
+    if not periods:
+        periods = {
+            header.period_ends
+            for index, header in headers.items()
+            if header and header.period_ends and any(
+                RELEASE_INCOME_STATEMENT_RE.search(line)
+                for line in lines[max(0, index - 8) : index]
+            )
+        }
     return QuarterlyReleaseMetrics(
-        revenue=revenue,
-        gaap_diluted_eps=diluted_eps,
+        revenue, diluted_eps, next(iter(periods)) if len(periods) == 1 else None
+    )
+
+
+QUARTERLY_XBRL_TAGS = {
+    "revenue": (
+        "Revenues",
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "SalesRevenueNet",
+        "OperatingRevenues",
+    ),
+    "gaap_diluted_eps": ("EarningsPerShareDiluted",),
+}
+QUARTERLY_LABELS = {
+    "revenue": "revenue",
+    "gaap_diluted_eps": "GAAP diluted EPS",
+}
+RELEASE_UNIT_SCALE = {
+    "thousand": Decimal(1000),
+    "million": Decimal(1000000),
+    "billion": Decimal(1000000000),
+}
+
+
+def _quarterly_xbrl_point(
+    points: Sequence[dict[str, Any]], filing: Filing, period_end: date
+) -> dict[str, Any] | None:
+    candidates = {}
+    for point in points:
+        if not isinstance(point, dict) or (
+            point.get("accn") != filing.accession_number
+            or point.get("form") != filing.form
+            or parse_iso_date(point.get("end")) != period_end
+        ):
+            continue
+        start = parse_iso_date(point.get("start"))
+        if start is None or not 75 <= (period_end - start).days <= 120:
+            continue
+        try:
+            value = Decimal(str(point.get("val")))
+        except InvalidOperation:
+            continue
+        if value.is_finite():
+            candidates[(start, value)] = point
+    return next(iter(candidates.values())) if len(candidates) == 1 else None
+
+
+def _matching_quarter_facts(
+    company_facts: dict[str, Any], filing: Filing, ends: tuple[date, date]
+) -> dict[str, dict[str, Any]]:
+    taxonomy = company_facts.get("facts", {}).get("us-gaap", {})
+    if not isinstance(taxonomy, dict):
+        return {}
+    matched = {}
+    for metric, tags in QUARTERLY_XBRL_TAGS.items():
+        unit = "USD" if metric == "revenue" else "USD/shares"
+        candidates = {}
+        for tag in tags:
+            concept = taxonomy.get(tag)
+            if not isinstance(concept, dict):
+                continue
+            units = concept.get("units")
+            points = units.get(unit) if isinstance(units, dict) else None
+            if not isinstance(points, list):
+                continue
+            current = _quarterly_xbrl_point(points, filing, ends[0])
+            prior = _quarterly_xbrl_point(points, filing, ends[1])
+            if current is None or prior is None:
+                continue
+            current_duration = (ends[0] - parse_iso_date(current["start"])).days
+            prior_duration = (ends[1] - parse_iso_date(prior["start"])).days
+            if abs(current_duration - prior_duration) > 8:
+                continue
+            current_duration = (ends[0] - date.fromisoformat(current["start"])).days
+            prior_duration = (ends[1] - date.fromisoformat(prior["start"])).days
+            if abs(current_duration - prior_duration) > 8:
+                continue
+            values = (Decimal(str(current["val"])), Decimal(str(prior["val"])))
+            candidates.setdefault(values, {
+                "tag": tag, "label": QUARTERLY_LABELS[metric], "unit": unit,
+                "current": serializable_point(current), "prior": serializable_point(prior),
+            })
+        if len(candidates) == 1:
+            matched[metric] = next(iter(candidates.values()))
+    return matched
+
+
+def reconcile_quarterly_release_metrics(
+    release: QuarterlyReleaseMetrics,
+    company_facts: dict[str, Any],
+    filing: Filing | None,
+) -> QuarterlyReleaseMetrics:
+    candidate_periods = {
+        pair.period_ends
+        for pair in (release.revenue, release.gaap_diluted_eps)
+        if pair and pair.period_ends
+    }
+    if len(candidate_periods) > 1:
+        return QuarterlyReleaseMetrics(None, None, checks={
+            metric: "unavailable because the release rows describe different quarterly periods"
+            for metric in QUARTERLY_LABELS
+        })
+    ends = release.period_ends
+    aligned_facts = (
+        _matching_quarter_facts(company_facts, filing, ends)
+        if filing and ends and filing.form in {"10-Q", "10-K"} and parse_iso_date(filing.report_date) == ends[0]
+        else {}
+    )
+    pairs = {}
+    checks = {}
+    for metric in QUARTERLY_LABELS:
+        pair = getattr(release, metric)
+        fact = aligned_facts.get(metric)
+        if fact is None:
+            pairs[metric] = pair
+            checks[metric] = (
+                "transcribed from the earnings release without an independently aligned SEC fact"
+                if pair else "unavailable because an aligned quarterly pair could not be confirmed"
+            )
+            continue
+        values = (Decimal(str(fact["current"]["val"])), Decimal(str(fact["prior"]["val"])))
+        if pair is None or pair.period_ends != ends:
+            pairs[metric] = ReleaseMetricPair(*values, "", period_ends=ends, fact=fact)
+            checks[metric] = "confirmed using matching SEC company facts"
+            continue
+        scale = RELEASE_UNIT_SCALE.get(pair.unit, Decimal(1))
+        comparisons = zip((pair.current, pair.prior), values)
+        # A published value can differ from its unrounded tagged value by half
+        # of the smallest displayed increment.
+        agrees = all(
+            abs(reported * scale - tagged)
+            <= Decimal("0.5").scaleb(reported.as_tuple().exponent) * scale
+            for reported, tagged in comparisons
+        )
+        if metric == "revenue" and pair.unit is None and not agrees:
+            pairs[metric] = ReleaseMetricPair(*values, "", period_ends=ends, fact=fact)
+            checks[metric] = "confirmed using matching SEC company facts because the release units are unspecified"
+        else:
+            pairs[metric] = pair if agrees else None
+            checks[metric] = (
+                "earnings release agrees with matching SEC company facts"
+                if agrees else "unavailable because the earnings release and matching SEC company facts disagree"
+            )
+    return QuarterlyReleaseMetrics(
+        pairs["revenue"], pairs["gaap_diluted_eps"], ends, checks, aligned_facts
     )
 
 
@@ -1415,28 +1694,41 @@ def format_quarterly_release_metrics(
     accession_number: str,
 ) -> list[str]:
     revenue = metrics.revenue
-    diluted_eps = metrics.gaap_diluted_eps
-    if revenue.prior == 0:
-        growth_arithmetic = "N/A (prior-year-quarter revenue is zero)"
+    lines = []
+    for metric, label in QUARTERLY_LABELS.items():
+        pair = getattr(metrics, metric)
+        if pair is not None:
+            lines.extend((
+                f"Current-quarter {label}: {_release_currency(pair.current, pair.unit)}",
+                f"Prior-year-quarter {label}: {_release_currency(pair.prior, pair.unit)}",
+            ))
+            if pair.fact:
+                for period in ("current", "prior"):
+                    point = pair.fact[period]
+                    lines.append(
+                        f"{label} {period} source: {point['form']} accession {point['accn']}, "
+                        f"us-gaap:{pair.fact['tag']}, period {point['start']} to {point['end']}"
+                    )
+            else:
+                source_label = "Revenue" if metric == "revenue" else "GAAP diluted-EPS"
+                lines.append(f"{source_label} source release line: {pair.source_line}")
+        if metric in metrics.checks:
+            lines.append(f"{label} evidence: {metrics.checks[metric]}.")
+    if revenue is None:
+        arithmetic = "N/A (quarterly revenue pair unavailable)"
+    elif revenue.prior == 0:
+        arithmetic = "N/A (prior-year-quarter revenue is zero)"
     else:
         growth = (revenue.current - revenue.prior) / revenue.prior
-        growth_arithmetic = (
-            f"({_release_currency(revenue.current)} - "
-            f"{_release_currency(revenue.prior)}) / "
+        arithmetic = (
+            f"({_release_currency(revenue.current)} - {_release_currency(revenue.prior)}) / "
             f"{_release_currency(revenue.prior)} = {percent(growth)}"
         )
-    return [
-        f"Current-quarter revenue: {_release_currency(revenue.current, revenue.unit)}",
-        f"Prior-year-quarter revenue: {_release_currency(revenue.prior, revenue.unit)}",
-        f"Revenue growth arithmetic: {growth_arithmetic}",
-        "Current-quarter GAAP diluted EPS: "
-        f"{_release_currency(diluted_eps.current)}",
-        "Prior-year-quarter GAAP diluted EPS: "
-        f"{_release_currency(diluted_eps.prior)}",
-        f"Revenue source release line: {revenue.source_line}",
-        f"GAAP diluted-EPS source release line: {diluted_eps.source_line}",
-        f"Source release accession number: {accession_number}",
-    ]
+    lines.append(f"Revenue growth arithmetic: {arithmetic}")
+    if metrics.period_ends:
+        lines.append(f"Quarter ends: {metrics.period_ends[0]} and {metrics.period_ends[1]}.")
+    lines.append(f"Source release accession number: {accession_number}")
+    return lines
 
 
 def save_json(path: Path, payload: Any) -> None:
@@ -1526,6 +1818,8 @@ class EquityResearchDataDesk:
         self.document_texts: dict[str, str] = {}
         self.release_exhibit: EarningsReleaseExhibit | None = None
         self.release_text: str | None = None
+        self.company_facts: dict[str, Any] = {}
+        self.quarterly_metrics: QuarterlyReleaseMetrics | None = None
         self.fact_set: dict[str, Any] | None = None
         self.peer_fact_sets: dict[str, dict[str, Any]] = {}
 
@@ -1590,6 +1884,7 @@ class EquityResearchDataDesk:
             payload = self.client.get_json(url)
             if not isinstance(payload, dict):
                 raise DeskError("Unexpected structure in SEC company facts.")
+            self.company_facts = payload
             self.fact_set = extract_aligned_facts(
                 company,
                 payload,
@@ -1618,6 +1913,45 @@ class EquityResearchDataDesk:
             exhibit = self.ensure_release_exhibit()
             self.release_text = resource_to_plain_text(self.client.fetch(exhibit.url))
         return self.release_text
+
+    def ensure_quarterly_metrics(self) -> QuarterlyReleaseMetrics:
+        if self.quarterly_metrics is not None:
+            return self.quarterly_metrics
+        release = parse_quarterly_release_metrics(self.ensure_release_text(), allow_partial=True)
+        self.ensure_fact_set()
+        current_end = release.period_ends[0].isoformat() if release.period_ends else None
+        as_of = self.run_started.date().isoformat()
+        matching_filing = max(
+            (
+                filing
+                for filing in (self.filings or [])
+                if filing.form in {"10-K", "10-Q"}
+                and filing.report_date == current_end
+                and filing.filing_date <= as_of
+            ),
+            key=filing_sort_key,
+            default=None,
+        )
+        resolved = reconcile_quarterly_release_metrics(
+            release, self.company_facts, matching_filing
+        )
+        output_dir = self.ensure_output_dir()
+        if resolved.filing_facts:
+            save_json(
+                output_dir / "facts_quarterly.json",
+                {"company": asdict(self.ensure_company()), "facts": resolved.filing_facts},
+            )
+        evidence = {
+            "release_accession": self.ensure_filings()["8-K"].accession_number,
+            "release_candidates": asdict(release),
+            "resolved": asdict(resolved),
+        }
+        (output_dir / "quarterly_release_evidence.json").write_text(
+            json.dumps(evidence, indent=2, ensure_ascii=False, default=str) + "\n",
+            encoding="utf-8",
+        )
+        self.quarterly_metrics = resolved
+        return resolved
 
     def step_1(self) -> None:
         self.print_step(1)
@@ -1731,8 +2065,7 @@ class EquityResearchDataDesk:
 
     def step_6(self) -> None:
         self.print_step(6)
-        release_text = self.ensure_release_text()
-        metrics = parse_quarterly_release_metrics(release_text)
+        metrics = self.ensure_quarterly_metrics()
         accession_number = self.ensure_filings()["8-K"].accession_number
         for output_line in format_quarterly_release_metrics(
             metrics,
@@ -1778,8 +2111,9 @@ class EquityResearchDataDesk:
         release_text = self.ensure_release_text()
         fact_set = self.ensure_fact_set()
         metrics = calculate_metrics(fact_set, self.price)
+        quarterly = self.ensure_quarterly_metrics()
         quarter_lines = format_quarterly_release_metrics(
-            parse_quarterly_release_metrics(release_text),
+            quarterly,
             selected["8-K"].accession_number,
         )
         peer_context = []
@@ -1808,6 +2142,7 @@ class EquityResearchDataDesk:
                 "filing": f"8-K Exhibit {selected.get('release_exhibit_number', '99.1')}",
                 "accession_number": selected["8-K"].accession_number,
                 "deterministic_output": quarter_lines,
+                "evidence_checks": quarterly.checks,
                 "line_numbered_earnings_release": number_document_lines(
                     release_text
                 ),

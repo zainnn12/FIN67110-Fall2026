@@ -6,6 +6,7 @@ from pathlib import Path
 from equity_research_team.verifier import (
     MARK_CORRECT,
     MARK_WRONG,
+    SEMANTIC_REQUEST_BYTES,
     extract_numeric_claims,
     verify_run,
 )
@@ -174,6 +175,53 @@ The deciding number is 999x.
 """
     claims = extract_numeric_claims(report)
     assert [claim.reported for claim in claims] == ["$10"]
+
+
+def test_verifier_batches_wide_citations_without_losing_claims_or_source_lines(tmp_path):
+    broad_claim = (
+        f"Cash flow was $15,817 million. [10-K accession {ACCESSION}, "
+        "lines 1-1102; exact line: operating cash flow (line 1102).]"
+    )
+    short_claim = f"Diluted EPS was $20.76. [10-K accession {ACCESSION}, line 2.]"
+    report = f"Filings read: 10-K accession {ACCESSION}\n\n## Overview\n" + "\n".join(
+        [broad_claim, *([short_claim] * 40)]
+    )
+    run_dir = tmp_path / "run"
+    _write_run(run_dir, report)
+    (run_dir / "10-K_000000000126000001.txt").write_text(
+        "Cover\nDiluted EPS 20.76\n"
+        + ("Unrelated filing text. " * 12 + "\n") * 1099
+        + "Net cash provided by operating activities | $ | 15,817\n",
+        encoding="utf-8",
+    )
+
+    class RecordingClient(PassSemanticClient):
+        def __init__(self):
+            self.requests = []
+
+        def call(self, *, request, **kwargs):
+            self.requests.append(request)
+            assert len(json.dumps(request, ensure_ascii=False).encode("utf-8")) <= SEMANTIC_REQUEST_BYTES
+            return super().call(request=request, **kwargs)
+
+    client = RecordingClient()
+    verify_run(
+        run_dir=run_dir,
+        report_path=run_dir / "equity_research_report.md",
+        output_dir=run_dir,
+        semantic_client=client,
+        verifier_instructions="Check every deterministic claim.",
+    )
+    assert len(client.requests) > 1
+    checks = [
+        check for request in client.requests for check in request["context"]["deterministic_checks"]
+    ]
+    assert [check["claim_id"] for check in checks] == [f"N{i:03d}" for i in range(1, 42)]
+    assert "1102: Net cash provided by operating activities | $ | 15,817" in checks[0]["evidence"]
+    output = json.loads((run_dir / "nodes" / "06_verifier_output.json").read_text())
+    assert output["counts"] == {MARK_CORRECT: 41, MARK_WRONG: 0, "unsupported": 0}
+    assert output["semantic_batch_count"] == len(client.requests)
+    assert len(output["claims"][0]["evidence"]) > SEMANTIC_REQUEST_BYTES
 
 
 def test_extractor_checks_advisor_insight_but_skips_advisor_thesis():

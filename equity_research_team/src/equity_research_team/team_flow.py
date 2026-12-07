@@ -25,7 +25,6 @@ from equity_research_data import (  # noqa: E402
     EquityResearchDataDesk,
     calculate_metrics,
     format_quarterly_release_metrics,
-    parse_quarterly_release_metrics,
 )
 from research_roles import (  # noqa: E402
     ADVISOR_OUTPUT_SCHEMA,
@@ -199,7 +198,7 @@ def _expected_financial_output() -> dict[str, Any]:
     return {
         "statement_analysis": "Findings with number provenance",
         "ratio_analysis": "Findings with supplied arithmetic and definitions",
-        "quarterly_analysis": "Findings with release line and period provenance",
+        "quarterly_analysis": "Findings with the supplied release line or SEC tag and period provenance",
         "peer_analysis": "Findings with peer filing provenance",
         "valuation_insights": "Price-based insights with supplied arithmetic",
         "calculator_requests": "An empty list; no additional model arithmetic is permitted",
@@ -492,6 +491,7 @@ class EquityResearchTeamFlow(Flow[TeamState]):
         selected = self._selected_filings()
         fact_set = self.desk.ensure_fact_set()
         release_text = self.desk.ensure_release_text()
+        quarterly = self.desk.ensure_quarterly_metrics()
         sections = primary_filing_sections(self._primary_text(), self._primary_form())
         peer_context = []
         for ticker in self.state.peers:
@@ -528,9 +528,10 @@ class EquityResearchTeamFlow(Flow[TeamState]):
                     "filing": f"8-K Exhibit {selected.get('release_exhibit_number', '99.1')}",
                     "accession_number": selected["8-K"].accession_number,
                     "deterministic_output": format_quarterly_release_metrics(
-                        parse_quarterly_release_metrics(release_text),
+                        quarterly,
                         selected["8-K"].accession_number,
                     ),
+                    "evidence_checks": quarterly.checks,
                     "line_numbered_earnings_release": number_document_lines(release_text),
                     "earnings_release_first_paragraph": release_first_paragraph(
                         release_text
@@ -603,6 +604,7 @@ class EquityResearchTeamFlow(Flow[TeamState]):
                 "research_analyst_output": self.state.research_output,
                 "financial_analyst_output": self.state.financial_output,
                 "investment_advisor_output": self.state.advisor_output,
+                "quarterly_evidence_checks": self.desk.ensure_quarterly_metrics().checks,
                 "deterministic_citation_issues": citation_issues,
                 "deterministic_insight_issues": insight_issues,
                 "earnings_release_first_paragraph": release_first_paragraph(

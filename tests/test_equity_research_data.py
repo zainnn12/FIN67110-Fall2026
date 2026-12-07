@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from datetime import date
 from decimal import Decimal
 
 from equity_research_data import (
@@ -19,6 +20,7 @@ from equity_research_data import (
     format_quarterly_release_metrics,
     matching_release_lines,
     parse_quarterly_release_metrics,
+    reconcile_quarterly_release_metrics,
     select_required_filings,
 )
 
@@ -98,6 +100,115 @@ def test_10q_fallback_can_continue_without_annual_revenue_facts():
     assert result["fiscal_year_period_end"] == "not established"
     assert result["facts"]["revenue"]["current"] is None
     assert result["annual_only_metrics_status"].startswith("not established")
+
+
+def test_quarter_headers_select_prior_year_instead_of_intervening_quarter():
+    release = """
+    Condensed Consolidated Statements of Operations
+    (in thousands, except per share amounts)
+    Three Months Ended | Nine Months Ended
+    September 30, 2026 | June 30, 2026 | September 30, 2025 | September 30, 2026 | September 30, 2025
+    Revenues | $ | 12,874,176 | $ | 12,559,938 | $ | 11,510,307 | $ | 37,683,871 | $ | 33,132,274
+    Earnings per share:
+    Diluted | $ | 0.87 | $ | 0.80 | $ | 0.59 | $ | 2.90 | $ | 1.97
+    """
+    metrics = parse_quarterly_release_metrics(release)
+    assert metrics.period_ends == (date(2026, 9, 30), date(2025, 9, 30))
+    assert metrics.revenue.prior == Decimal("11510307")
+    assert metrics.gaap_diluted_eps.prior == Decimal("0.59")
+
+
+def test_quarter_headers_follow_period_groups_and_reverse_ordered_dates():
+    release = """
+    Consolidated Statements of Income
+    (in millions)
+    Nine Months Ended | Three Months Ended
+    9/30/2025 | 9/30/2026 | 9/30/2025 | 9/30/2026
+    Net Revenue | 400 | 500 | 140 | 170
+    GAAP diluted EPS | $ 3.80 | $ 4.70 | $ 1.20 | $ 1.45
+    """
+    metrics = parse_quarterly_release_metrics(release)
+    assert (metrics.revenue.current, metrics.revenue.prior) == (Decimal(170), Decimal(140))
+    assert metrics.gaap_diluted_eps.current == Decimal("1.45")
+
+
+def test_statement_header_combines_shared_month_and_day_with_year_columns():
+    release = """
+    Consolidated Statements of Earnings
+    (in millions) | Third Quarter Ended September 30 | Nine Months Ended September 30
+    2026 | 2025 | 2026 | 2025
+    Net revenues | 17,404 | 15,776 | 49,396 | 44,542
+    Diluted earnings per share | $ 2.37 | $ 0.10 | $ 4.79 | $ 1.34
+    """
+    metrics = parse_quarterly_release_metrics(release)
+    assert metrics.period_ends == (date(2026, 9, 30), date(2025, 9, 30))
+    assert metrics.revenue.current == Decimal(17404)
+    assert metrics.gaap_diluted_eps.prior == Decimal("0.10")
+
+
+def test_missing_quarter_cell_does_not_shift_later_period_values():
+    release = """
+    Consolidated Statements of Income
+    Three Months Ended | Nine Months Ended
+    2026-09-30 | 2025-09-30 | 2026-09-30 | 2025-09-30
+    Net Revenue | 170 | 140 | 500 | 400
+    GAAP diluted EPS | — | $ 1.20 | $ 4.70 | $ 3.80
+    """
+    metrics = parse_quarterly_release_metrics(release, allow_partial=True)
+    assert metrics.revenue.current == Decimal(170)
+    assert metrics.gaap_diluted_eps is None
+
+
+def test_aligned_sec_facts_confirm_release_revenue_and_supply_missing_eps():
+    release = parse_quarterly_release_metrics("""
+    Consolidated Statements of Income
+    (in millions)
+    Quarter Ended
+    September 30, 2026 | September 30, 2025
+    Revenue | 25 | 24
+    Core diluted EPS | 9.99 | 8.88
+    """, allow_partial=True)
+    filing = _periodic_filing("10-Q", "2026-10-14", "0000000001-26-000003")
+
+    def points(first, second):
+        return [
+            {"start": f"{year}-07-01", "end": f"{year}-09-30", "form": "10-Q",
+             "accn": filing.accession_number, "val": value}
+            for year, value in ((2026, first), (2025, second))
+        ]
+
+    eps_points = points(2.23, 1.90)
+    taxonomy = {
+        "Revenues": {"units": {"USD": points(25_274_000, 23_937_000)}},
+        "EarningsPerShareDiluted": {"units": {"USD/shares": [
+            *eps_points,
+            {**eps_points[0], "start": "2026-01-01", "val": 6.1},
+            {**eps_points[0], "accn": "0000000001-26-000004", "val": 7.7},
+        ]}},
+    }
+    facts = {"facts": {"us-gaap": taxonomy}}
+    metrics = reconcile_quarterly_release_metrics(release, facts, filing)
+
+    assert metrics.revenue.current == Decimal(25)
+    assert metrics.checks["revenue"].startswith("earnings release agrees")
+    assert metrics.gaap_diluted_eps.current == Decimal("2.23")
+    assert metrics.gaap_diluted_eps.prior == Decimal("1.9")
+    assert metrics.filing_facts["gaap_diluted_eps"]["current"]["accn"] == filing.accession_number
+    output = format_quarterly_release_metrics(metrics, "0000000001-26-000002")
+    assert any(
+        "10-Q accession 0000000001-26-000003" in line and "EarningsPerShareDiluted" in line
+        for line in output
+    )
+
+    wrong_filing = _periodic_filing("10-Q", "2026-11-15", "0000000001-26-000004")
+    assert reconcile_quarterly_release_metrics(release, facts, wrong_filing).gaap_diluted_eps is None
+
+    taxonomy["Revenues"]["units"]["USD"][0]["val"] = 30_000_000
+    conflict = reconcile_quarterly_release_metrics(release, facts, filing)
+    assert conflict.revenue is None
+    assert conflict.gaap_diluted_eps.current == Decimal("2.23")
+    assert "disagree" in conflict.checks["revenue"]
+    assert "Revenue growth arithmetic: N/A (quarterly revenue pair unavailable)" in format_quarterly_release_metrics(conflict, "release")
 
 
 def test_sec_disk_cache_avoids_duplicate_filing_fetch(tmp_path):
@@ -513,6 +624,28 @@ class FilingAndReleaseParsingTests(unittest.TestCase):
         """
         with self.assertRaisesRegex(DeskError, "GAAP diluted EPS"):
             parse_quarterly_release_metrics(text)
+
+    def test_parses_quarterly_eps_under_a_standalone_diluted_heading(self) -> None:
+        text = """
+        Condensed Consolidated Statement of Income
+        (in millions, except per share amounts, unaudited)
+        12 Weeks Ended | 36 Weeks Ended
+        9/5/2026 | 9/6/2025 | 9/5/2026 | 9/6/2025
+        Net Revenue | $ | 25,274 | $ | 23,937 | $ | 68,898 | $ | 64,582
+        Diluted
+        Net income attributable to PepsiCo per common share | $ | 2.23 | $ | 1.90 | $ | 6.10 | $ | 4.15
+        Weighted-average common shares outstanding | 1,367 | 1,372 | 1,369 | 1,373
+        Core EPS | $2.34 | $2.29
+        """
+
+        metrics = parse_quarterly_release_metrics(text)
+
+        self.assertEqual(metrics.revenue.current, Decimal("25274"))
+        self.assertEqual(metrics.gaap_diluted_eps.current, Decimal("2.23"))
+        self.assertEqual(metrics.gaap_diluted_eps.prior, Decimal("1.90"))
+        self.assertIn("Net income attributable to PepsiCo", metrics.gaap_diluted_eps.source_line)
+        with self.assertRaisesRegex(DeskError, "GAAP diluted EPS"):
+            parse_quarterly_release_metrics(text.replace("        Diluted\n", "        Core EPS\n        Diluted\n"))
 
     def test_rejects_bare_diluted_row_in_adjusted_eps_section(self) -> None:
         text = """

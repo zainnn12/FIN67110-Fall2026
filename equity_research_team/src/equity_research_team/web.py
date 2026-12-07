@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
+from equity_research_team.report_brief import RUN_FOLDER, build_brief, render_pdf
 from equity_research_team.team_flow import PROJECT_DIR, WORKSPACE_DIR
 
 
@@ -78,6 +79,7 @@ class RunRecord:
     report_path: str = ""
     report: str = ""
     run_dir: str = ""
+    ticker: str = ""
 
 
 _runs: dict[str, RunRecord] = {}
@@ -177,6 +179,7 @@ def _load_saved_fallback(run_id: str, ticker: str) -> None:
     record.run_dir = str(run_dir.resolve())
     record.report_path = _workspace_path(report_path)
     record.report = f"{report.rstrip()}\n\n---\n\n{worksheet}"
+    record.ticker = ticker
     record.status = "fallback"
     event = {
         "status": "fallback",
@@ -189,6 +192,7 @@ def _load_saved_fallback(run_id: str, ticker: str) -> None:
         "fallback_manifest_path": _workspace_path(manifest_path),
         "missing_outputs": missing_outputs,
         "report": record.report,
+        "brief": build_brief(run_dir, record.report, ticker, fallback=True),
     }
     _emit(record, "fallback", **event)
 
@@ -252,6 +256,12 @@ def _run_team(run_id: str, run_input: RunInput) -> None:
             raise RuntimeError("The run ended without a saved final report.")
         record.report = final_path.read_text(encoding="utf-8")
         run_dir = final_path.parent
+        record.run_dir = str(run_dir)
+        record.ticker = run_input.ticker
+        manifest_path = run_dir / "run_manifest.json"
+        if manifest_path.is_file():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            record.ticker = manifest.get("ticker") or run_input.ticker
         display = tracker_display(run_dir)
         record.status = "complete"
         _emit(
@@ -260,6 +270,7 @@ def _run_team(run_id: str, run_input: RunInput) -> None:
             status="complete",
             report_path=record.report_path,
             report=record.report,
+            brief=build_brief(run_dir, record.report, record.ticker),
             saved=run_input.saved,
             **display,
         )
@@ -291,11 +302,14 @@ class PageHandler(BaseHTTPRequestHandler):
         *,
         status: HTTPStatus = HTTPStatus.OK,
         content_type: str = "application/json; charset=utf-8",
+        attachment: str | None = None,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if attachment:
+            self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
         self.end_headers()
         self.wfile.write(body)
 
@@ -321,7 +335,59 @@ class PageHandler(BaseHTTPRequestHandler):
         if match:
             self._stream_events(match.group(1))
             return
+        match = re.fullmatch(r"/api/runs/([a-f0-9]{32})/report\.pdf", path)
+        if match:
+            self._download_pdf(match.group(1))
+            return
+        match = re.fullmatch(rf"/api/reports/({RUN_FOLDER})", path)
+        if match:
+            self._open_completed_report(match.group(1))
+            return
         self._send_json({"detail": "Not found."}, HTTPStatus.NOT_FOUND)
+
+    def _open_completed_report(self, name: str) -> None:
+        desk_root = (WORKSPACE_DIR / "runs" / "desk").resolve()
+        folder = (desk_root / name).resolve()
+        final = folder / "final_report.md"
+        manifest = folder / "run_manifest.json"
+        if folder.parent != desk_root or final.resolve().parent != folder or not final.is_file() or not manifest.is_file():
+            self._send_json({"detail": "Completed report not found."}, HTTPStatus.NOT_FOUND)
+            return
+        try:
+            report = final.read_text(encoding="utf-8")
+            ticker = json.loads(manifest.read_text(encoding="utf-8")).get("ticker") or "SCREEN"
+            display = tracker_display(folder)
+            brief = build_brief(folder, report, ticker)
+            ui = folder / "ui_evidence.json"
+            ui_data = json.loads(ui.read_text(encoding="utf-8")) if ui.is_file() else {}
+            log = "\n".join(str(event.get("line", "")) for event in ui_data.get("events", [])
+                            if event.get("kind") == "log")
+        except (OSError, ValueError, TypeError):
+            self._send_json({"detail": "The saved report could not be read."}, HTTPStatus.BAD_REQUEST)
+            return
+        record = RunRecord(uuid.uuid4().hex, status="complete", report_path=str(final),
+                           report=report, run_dir=str(folder), ticker=ticker)
+        with _lock:
+            _runs[record.run_id] = record
+        self._send_json({"run_id": record.run_id, "report": report, "report_path": str(final),
+                         "brief": brief, "log": log, **display})
+
+    def _download_pdf(self, run_id: str) -> None:
+        with _lock:
+            record = _runs.get(run_id)
+        if not record or record.status not in {"complete", "fallback"}:
+            self._send_json({"detail": "Completed report not found."}, HTTPStatus.NOT_FOUND)
+            return
+        try:
+            folder = Path(record.run_dir)
+            brief = build_brief(folder, record.report, record.ticker, fallback=record.status == "fallback")
+            brief["candidates"] = tracker_display(folder)["candidates"]
+            content = render_pdf(brief)
+        except (OSError, ValueError, TypeError):
+            self._send_json({"detail": "The PDF could not be generated from this report."}, HTTPStatus.BAD_REQUEST)
+            return
+        ticker = re.sub(r"[^A-Z0-9.-]", "", record.ticker.upper()) or "desk"
+        self._send_bytes(content, content_type="application/pdf", attachment=f"{ticker}-research-report.pdf")
 
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         path = urlparse(self.path).path

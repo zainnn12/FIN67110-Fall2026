@@ -52,6 +52,10 @@ uv run --project equity_research_team --locked python one_desk.py run SCREEN --r
 
 Each command creates one `runs/desk/DESK_<timestamp>` folder. It contains each part’s output, elapsed-time records, saved filings, the worksheet, hook results, the final report, and a manifest. A screen with no ranked name says “not applicable” and does not pick a company. A ticker outside the seeker registry has “not applicable” spinoff sections. A failed part stops the pipeline, keeps the folder, and writes the exact command error to `failure.json`.
 
+The quarterly extraction reads the release’s period headers and compares revenue and GAAP diluted EPS with tagged SEC facts when it can match both quarter ends and one periodic filing. The desk records missing or conflicting figures and continues with the other evidence. The team run saves the source comparison in `quarterly_release_evidence.json` and any matched SEC facts in `facts_quarterly.json`.
+
+The browser shows a report brief after each completed run, with the financial snapshot, cited findings, spinoff status, and Verifier marks. Use **Download PDF** for the report and its available supporting analysis. Open a local report without rerunning it by adding `?report=DESK_<timestamp>` to the desk URL, using the folder name under `runs/desk`.
+
 Replay a saved run without network access:
 
 ```bash

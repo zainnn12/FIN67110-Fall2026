@@ -11,6 +11,9 @@ filing, accession number, line or exact XBRL tag, and period. Keep each ratio at
 to its quoted inputs, arithmetic, and definition. Keep the recommendation attached
 to exactly one deciding number.
 
+Keep the quarterly evidence limitations in the report. Leave unavailable or
+conflicting quarterly figures out of the recommendation and its arithmetic.
+
 Check the `insight` object from each analyst role. Its `line` must start with
 `Insight:`. It must state a numeric claim and preserve the filing, accession
 number, exact filing line, and quote. Fail the responsible part if the Insight
