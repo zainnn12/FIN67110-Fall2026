@@ -223,6 +223,19 @@
     .markdown th, .claims-table th { background: var(--wash); }
     .claims-table td:last-child { min-width: 80px; }
     .claim-explanation { display: block; color: var(--muted); font-size: .76rem; }
+    .decision-panel { padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+    .decision-panel p { margin-top: 7px; }
+    #decision-source { overflow-wrap: anywhere; }
+    #valuation-chart { display: block; width: 100%; overflow: visible; }
+    #valuation-chart text { fill: var(--muted); font: 12px var(--sans); }
+    #valuation-chart .value-grid { stroke: var(--line); }
+    #valuation-chart .value-price { stroke: var(--ink); stroke-dasharray: 4 4; }
+    #valuation-chart .value-prior { fill: none; stroke: var(--berry); stroke-width: 2; stroke-dasharray: 5 4; }
+    #valuation-chart .value-below { fill: #e5d6ed; }
+    #valuation-chart .value-above { fill: var(--accent); }
+    #valuation-price { max-width: 185px; }
+    #valuation-prior-control { display: flex; gap: 8px; align-items: baseline; }
+    #valuation-prior { width: auto; }
     .filing-list { padding-left: 20px; font-size: .88rem; }
     .filing-list a { color: var(--accent); }
     .filing-list a:hover { color: var(--accent-hover); }
@@ -346,6 +359,37 @@
                 <tbody id="claim-rows"></tbody>
               </table>
             </details>
+          </section>
+          <section id="report-decision" class="report-section decision-panel" hidden>
+            <h3>Recommendation evidence</h3>
+            <p id="decision-result" role="status"></p>
+            <p id="decision-reason"></p>
+            <p id="decision-source" class="evidence-text"></p>
+            <p id="decision-alternative" class="evidence-text"></p>
+          </section>
+          <section id="report-valuation" class="report-section decision-panel" hidden>
+            <h3>Probabilistic valuation</h3>
+            <p id="valuation-result" role="status"></p>
+            <div id="valuation-interaction" hidden>
+              <p id="valuation-basis" class="evidence-text"></p>
+              <label for="valuation-price">Scenario price per share (USD)</label>
+              <input id="valuation-price" type="number" inputmode="decimal" min="0.01" max="100000000" step="0.01">
+              <label id="valuation-prior-control" hidden><input id="valuation-prior" type="checkbox" checked> Compare prior filing at the same price</label>
+              <p id="valuation-previous" class="evidence-text"></p>
+              <p class="evidence-text">Share of scenarios</p>
+              <svg id="valuation-chart" height="220" role="img" aria-label="Simulated values per share"></svg>
+              <p class="evidence-text">Modeled value per share (USD) · Dark bars exceed the scenario price</p>
+              <details>
+                <summary>Saved inputs and assumptions</summary>
+                <p id="valuation-assumptions" class="evidence-text"></p>
+                <ul id="valuation-cash-flow-inputs" class="filing-list"></ul>
+              </details>
+            </div>
+          </section>
+          <section id="report-crsp" class="report-section decision-panel" hidden>
+            <h3>CRSP historical base rate</h3>
+            <p id="crsp-result"></p>
+            <p id="crsp-detail" class="evidence-text"></p>
           </section>
           <details id="analysis-details" class="report-details" hidden>
             <summary id="analysis-title">Research analysis</summary>
@@ -546,7 +590,137 @@
       document.querySelector('#research-analysis').innerHTML = brief.analysis_html;
       document.querySelector('#worksheet-details').hidden = !brief.worksheet_html;
       document.querySelector('#valuation-worksheet').innerHTML = brief.worksheet_html;
+      showDecision(brief.decision || {});
     }
+
+    const valuationPrice = document.querySelector('#valuation-price');
+    const valuationPrior = document.querySelector('#valuation-prior');
+    const valuationChart = document.querySelector('#valuation-chart');
+    const valuationResult = document.querySelector('#valuation-result');
+    const currency = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'});
+    const compactCurrency = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD',
+      notation: 'compact', maximumFractionDigits: 1});
+    const probability = new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 1});
+    let shownValuation = null;
+
+    function showDecision(decision) {
+      const review = decision.recommendation;
+      document.querySelector('#report-decision').hidden = !review;
+      document.querySelector('#decision-result').textContent = !review ? '' : review.status === 'withheld'
+        ? 'Recommendation withheld' : `Deciding number supported · Advisor view: ${review.recommendation}`;
+      document.querySelector('#decision-reason').textContent = review?.reason || '';
+      document.querySelector('#decision-source').textContent = review?.accession
+        ? `Deciding number: ${review.claimed_percent}% · Accession ${review.accession} · Lines ${review.line_start}–${review.line_end}` : '';
+      const possible = review?.possible_source;
+      const confirmed = review?.evidence;
+      document.querySelector('#decision-alternative').textContent = possible
+        ? `A matching quarterly row appears at line ${possible.line}: ${possible.quote}. Recheck the citation before using the view.`
+        : confirmed ? `Quarterly periods: ${confirmed.periods.join(' and ')} · ${confirmed.quote}` : '';
+
+      shownValuation = decision.valuation;
+      document.querySelector('#report-valuation').hidden = !shownValuation;
+      document.querySelector('#valuation-interaction').hidden = shownValuation?.status !== 'available';
+      if (shownValuation?.status === 'available') {
+        const {basis, price, price_date: priceDate, assumptions, previous} = shownValuation;
+        document.querySelector('#valuation-basis').textContent =
+          `${basis.name} · Accession ${basis.accession} · ${basis.start} to ${basis.end} · Saved close ${currency.format(price)} on ${priceDate}`;
+        const rates = key => assumptions[key].map(value => probability.format(value)).join(' / ');
+        document.querySelector('#valuation-assumptions').textContent =
+          `${assumptions.draws.toLocaleString()} draws · Cash-flow multipliers: ${assumptions.cash_flow_multiplier.join(' / ')} · Growth: ${rates('growth_rate')} · Required return: ${rates('required_return')}. Low / most likely / high. Independent triangular draws.`;
+        document.querySelector('#valuation-cash-flow-inputs').replaceChildren(...Object.entries(basis.inputs)
+          .map(([key, input]) => node('li', `${key.replaceAll('_', ' ')}: ${Number(input.value).toLocaleString()} ${input.unit} · ${input.tag || 'Saved filing input'}`)));
+        valuationPrice.value = price.toFixed(2);
+        valuationPrior.checked = Boolean(previous);
+        document.querySelector('#valuation-prior-control').hidden = !previous;
+        renderValuation();
+      } else {
+        valuationChart.replaceChildren();
+        valuationResult.textContent = shownValuation ? `Valuation withheld · ${shownValuation.reason}` : '';
+      }
+
+      const historical = decision.historical_base_rate;
+      document.querySelector('#report-crsp').hidden = !historical || !historical.status;
+      document.querySelector('#crsp-result').textContent = historical?.status === 'available'
+        ? `${historical.beaten} of ${historical.completed} (${probability.format(historical.rate)}) beat the benchmark over 12 months.`
+        : historical?.reason || '';
+      document.querySelector('#crsp-detail').textContent = historical?.status === 'available'
+        ? `${historical.benchmark} · Cohort windows ${historical.first_entry} to ${historical.last_endpoint} · Data through ${historical.through_date} · ${historical.pending} pending, ${historical.missing} with incomplete data`
+        : historical?.benchmark || '';
+    }
+
+    function renderValuation() {
+      if (shownValuation?.status !== 'available') return;
+      const price = valuationPrice.valueAsNumber;
+      const priorNote = document.querySelector('#valuation-previous');
+      if (!valuationPrice.value || !valuationPrice.validity.valid) {
+        valuationResult.textContent = 'Enter a positive scenario price.';
+        priorNote.textContent = '';
+        valuationChart.replaceChildren();
+        return;
+      }
+      const {current, previous} = shownValuation;
+      const compare = previous && valuationPrior.checked;
+      const shareAbove = values => values.filter(value => value > price).length / values.length;
+      valuationResult.textContent =
+        `${probability.format(shareAbove(current.values))} of modeled values exceed ${currency.format(price)} · Median ${currency.format(current.median)} · P10–P90 ${currency.format(current.p10)}–${currency.format(current.p90)}`;
+      priorNote.textContent = compare
+        ? `Dashed line: prior filing ${previous.basis.accession} · ${probability.format(shareAbove(previous.values))} above price using the same draws.` : '';
+      valuationChart.setAttribute('aria-label', valuationResult.textContent);
+
+      const width = Math.floor(valuationChart.getBoundingClientRect().width);
+      if (width < 180) return;
+      const left = 37, right = width - 26, top = 22, bottom = 186;
+      const max = Math.ceil(Math.max(current.values.at(-1), compare ? previous.values.at(-1) : 0, price * 1.05) / 10) * 10;
+      const bins = 24;
+      const count = values => {
+        const counts = Array.from({length: bins}, () => ({below: 0, above: 0}));
+        for (const value of values) {
+          const bin = counts[Math.min(bins - 1, Math.floor(value / max * bins))];
+          if (value > price) bin.above++;
+          else bin.below++;
+        }
+        return counts;
+      };
+      const series = count(current.values);
+      const priorSeries = compare ? count(previous.values) : [];
+      const ratio = bin => (bin.below + bin.above) / current.values.length;
+      const peak = Math.ceil(Math.max(...series.map(ratio), ...priorSeries.map(ratio)) * 20) / 20;
+      const x = value => left + value / max * (right - left);
+      const y = fraction => bottom - fraction / peak * (bottom - top);
+      valuationChart.replaceChildren();
+      function mark(tag, attributes, text) {
+        const item = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [key, value] of Object.entries(attributes)) item.setAttribute(key, value);
+        if (text !== undefined) item.textContent = text;
+        valuationChart.append(item);
+        return item;
+      }
+      for (const level of [0, peak / 2, peak]) {
+        mark('line', {x1: left, y1: y(level), x2: right, y2: y(level), class: 'value-grid'});
+        mark('text', {x: left - 5, y: y(level) + 4, 'text-anchor': 'end'}, probability.format(level));
+      }
+      series.forEach((bin, index) => {
+        const barWidth = (right - left) / bins;
+        const belowTop = y(bin.below / current.values.length);
+        const attributes = {x: left + index * barWidth + 1, width: barWidth - 2};
+        mark('rect', {...attributes, y: belowTop, height: bottom - belowTop, class: 'value-below'});
+        mark('rect', {...attributes, y: y(ratio(bin)), height: belowTop - y(ratio(bin)), class: 'value-above'});
+      });
+      if (compare) {
+        const points = priorSeries.map((bin, i) => `${x(max * (i + .5) / bins)},${y(ratio(bin))}`);
+        mark('polyline', {points: points.join(' '), class: 'value-prior'});
+      }
+      for (const t of [0, max / 2, max]) {
+        mark('text', {x: x(t), y: bottom + 21, 'text-anchor': 'middle'}, compactCurrency.format(t));
+      }
+      const labelLeft = x(price) > width / 2;
+      mark('line', {x1: x(price), y1: top, x2: x(price), y2: bottom, class: 'value-price'});
+      mark('text', {x: x(price) + (labelLeft ? -5 : 5), y: top - 7, 'text-anchor': labelLeft ? 'end' : 'start'}, currency.format(price));
+    }
+
+    valuationPrice.addEventListener('input', renderValuation);
+    valuationPrior.addEventListener('change', renderValuation);
+    new ResizeObserver(renderValuation).observe(valuationChart);
 
     function showTracker(data) {
       const tracker = data.tracker;

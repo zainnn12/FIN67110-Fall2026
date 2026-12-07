@@ -56,6 +56,29 @@ The quarterly extraction reads the release’s period headers and compares reven
 
 The browser shows a report brief after each completed run, with the financial snapshot, cited findings, spinoff status, and Verifier marks. Use **Download PDF** for the report and its available supporting analysis. Open a local report without rerunning it by adding `?report=DESK_<timestamp>` to the desk URL, using the folder name under `runs/desk`.
 
+### Decision evidence and valuation
+
+The recommendation panel checks whether the advisor's deciding number can be recomputed from the cited GAAP operating-income row for the matching current and prior-year quarters. If the citation, measure, or periods cannot be checked, the desk withholds the recommendation and explains the gap. The original research output stays in the run folder for review.
+
+The probabilistic valuation uses 5,000 draws from analyst-defined triangular ranges in `skills/spinoff-worksheet/probabilistic_assumptions.json`. The inputs are owner cash flow, growth, the required equity return, and diluted shares. The current model requires positive comparable annual cash flow and a positive dated close. For ordinary companies it uses the matched annual Form 10-K facts. The spinoff path uses the comparable basis from the existing worksheet. The percentage is the share of scenarios above the selected price under the displayed assumptions.
+
+Open the chart to test another price. The saved report and PDF use the recorded close. If a prior completed run for the same ticker contains a comparable basis from a different filing, select **Compare prior filing at the same price**. Both sets of assumptions and draws are held constant so the comparison isolates the change in the filing-derived basis. New runs save their results in `decision_analysis.json`, which is included with offline replay.
+
+### Historical CRSP spinoff comparison
+
+Create a reviewed cohort of completed U.S. spinoffs before looking at returns. The cohort JSON has `through_date` (the data cutoff), `benchmark` set to `VWRETD`, and an `events` array. Each event requires `ticker`, `permno`, `accession` (the SEC distribution evidence), `distribution_date`, and `first_regular_close` (the first regular close after distribution). For a security that delists before the end of the window, include `delisted_on` and set `delisting_return_included` only after confirming the export accounts for it. Returns after delisting are treated as cash with no additional return.
+
+Use a WRDS CRSP daily export with `permno,date,total_return` columns and a CRSP VWRETD benchmark export with `date,total_return`. Returns are decimal fractions. Each eligible window uses matched benchmark trading dates from just after the entry close through the last trading day on or before its first anniversary. Missing series and incomplete windows are reported separately.
+
+```bash
+python crsp_spinoff_base_rate.py --cohort path/to/reviewed_cohort.json \
+  --stocks path/to/crsp_security_returns.csv --benchmark path/to/crsp_vwretd.csv
+```
+
+This refreshes `runs/wrds/spinoff_base_rate.json`. The desk includes the reviewed summary in newly completed spinoff reports. A company filing refreshes its valuation, while the cohort summary changes as additional return windows become available.
+
+### Offline replay
+
 Replay a saved run without network access:
 
 ```bash

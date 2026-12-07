@@ -101,7 +101,7 @@ def assemble_final(run_dir:Path,team_dir:Path|None,worksheet_path:Path|None,tick
             if team_dir.is_relative_to(run_dir):
                 evidence_path = evidence_path.relative_to(run_dir)
             lines.append(f"\nSaved source comparison: {evidence_path}")
-    for artifact in ("screen_next_checks.md", "decision_tracker.md", "factor_check_v2.md"):
+    for artifact in ("screen_next_checks.md", "decision_tracker.md", "factor_check_v2.md", "decision_analysis.md"):
         path = run_dir / artifact
         if path.is_file():
             lines.extend(["", path.read_text(encoding="utf-8").rstrip()])
@@ -272,6 +272,10 @@ def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None,
             decision["display_hurdle_usd_millions"] = f"{Decimal(hurdle):.1f}"
         save_json(run_dir / "decision_tracker.json", decision)
         (run_dir / "decision_tracker.md").write_text(format_decision(decision), encoding="utf-8")
+    from desk_decision import decision_analysis, format_analysis_status
+    analysis = decision_analysis(run_dir, team_dir, selected, spinoff=bool(record and record.get("classification") == "spinoff"))
+    save_json(run_dir / "decision_analysis.json", analysis)
+    (run_dir / "decision_analysis.md").write_text(format_analysis_status(analysis), encoding="utf-8")
     started=time.monotonic()
     final=finalize_outputs(run_dir,team_dir,worksheet_path,selected,record)
     print(f"Part hook_and_assembler: {time.monotonic()-started:.3f} seconds")
@@ -293,7 +297,7 @@ def replay(run_dir:Path) -> bool:
     passed=hashlib.sha256(expected).digest()==hashlib.sha256(actual).digest()
     report={"status":"PASS" if passed else "FAIL","network_calls":0,"networking":"disabled by file-only implementation","model_calls":0,"modeling":"disabled by file-only implementation","byte_identical":passed,"sha256_saved":hashlib.sha256(expected).hexdigest(),"sha256_replay":hashlib.sha256(actual).hexdigest()}
     (target.parent/"replay_proof.json").write_text(json.dumps(report,indent=2)+"\n")
-    for name in ("decision_tracker.json", "screen_next_checks.json", "factor_check_v2.json", "hypothetical_scenario.json"):
+    for name in ("decision_tracker.json", "screen_next_checks.json", "factor_check_v2.json", "hypothetical_scenario.json", "decision_analysis.json"):
         source = run_dir / name
         if source.is_file():
             shutil.copyfile(source, target.parent / name)

@@ -156,6 +156,15 @@ def build_brief(run_dir: Path, report: str, ticker: str, *, fallback: bool = Fal
     status = {} if fallback else _spinoff_status(run_dir, manifest, worksheet, tracker)
     analyst_text = _read_text(team / "equity_research_report.md") if team and not fallback else ""
     analyst_text = re.sub(r"\A.*?(?=^# Equity Research Report)", "", analyst_text, flags=re.S | re.M)
+    decision = {}
+    if team and not fallback and not screen:
+        from desk_decision import decision_analysis, without_advisor_report
+
+        registry_row = _read_json(run_dir / "selected_registry_record.json")
+        decision = _read_json(run_dir / "decision_analysis.json") or decision_analysis(
+            run_dir, team, ticker, spinoff=bool(tracker or registry_row.get("classification") == "spinoff"),
+        )
+        analyst_text = without_advisor_report(analyst_text)
     checks = quarter.get("checks", {})
     match = re.match(RUN_FOLDER, run_dir.name)
     issuer_date = str(issuer.get("run_started") or "")[:10]
@@ -185,6 +194,7 @@ def build_brief(run_dir: Path, report: str, ticker: str, *, fallback: bool = Fal
         ],
         "filings": _filings(issuer.get("documents", [])),
         "tracker": tracker,
+        "decision": decision,
         "scenario": _read_json(run_dir / "hypothetical_scenario.json"),
         "analysis_html": MARKDOWN.render(report if fallback else analyst_text),
         "worksheet_html": MARKDOWN.render(worksheet_text) if tracker or status.get("status") in {"Valuation available", "Valuation pending", "Price comparison pending"} else "",
@@ -241,6 +251,35 @@ def render_pdf(brief: dict) -> bytes:
     if brief["finding"]:
         story.extend([heading("Key finding"), line(brief["finding"]["text"]),
                       line(brief["finding"]["citation"], "small")])
+    decision = brief.get("decision") or {}
+    if decision:
+        review = decision["recommendation"]
+        story.append(heading("Recommendation evidence"))
+        if review["status"] == "withheld":
+            story.append(line("Recommendation withheld. " + review["reason"]))
+        else:
+            story.append(line(f"Advisor view: {review['recommendation']}. {review['reason']}"))
+        if review.get("accession"):
+            story.append(line(f"Accession {review['accession']}, lines {review['line_start']}–{review['line_end']}.", "small"))
+        valuation = decision["valuation"]
+        story.append(heading("Probabilistic valuation"))
+        if valuation["status"] == "available":
+            current = valuation["current"]
+            price = _money(Decimal(str(valuation["price"])))
+            story.append(line(f"{current['probability_above_price']:.1%} of modeled values exceed {price} as of {valuation['price_date']}."))
+            story.append(line(f"P10 to P90: ${current['p10']:,.2f} to ${current['p90']:,.2f} per share under the saved assumptions.", "small"))
+            story.append(line(f"Cash-flow basis: {valuation['basis']['accession']} ({valuation['basis']['end']}).", "small"))
+            if previous := valuation.get("previous"):
+                story.append(line(f"Previous filing at the same price and draws: {previous['probability_above_price']:.1%} above price.", "small"))
+        else:
+            story.append(line("Valuation withheld. " + valuation["reason"]))
+        historical = decision.get("historical_base_rate")
+        if historical:
+            story.append(heading("CRSP historical base rate"))
+            if historical["status"] == "available":
+                story.append(line(f"{historical['beaten']} of {historical['completed']} ({historical['rate']:.1%}) beat {historical['benchmark']} over 12 months. Data through {historical['through_date']}."))
+            else:
+                story.append(line(historical["reason"]))
     if brief["spinoff"]:
         story.extend([heading("Spinoff valuation" if ticker != "SCREEN" else "Screen result"),
                       line(brief["spinoff"]["status"]), line(brief["spinoff"]["detail"], "small")])
