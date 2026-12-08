@@ -1,0 +1,20 @@
+{
+  "thesis": "Operating income is contracting sharply (‑19.3% YoY full‑year, ‑17.8% YoY quarter) despite flat revenue, which erodes profitability momentum and offsets the modest contract‑signing upside.",
+  "recommendation": "Hold",
+  "deciding_number": "-17.8%",
+  "deciding_number_source": "Quarterly GAAP operating income YoY change: 463,743 (2026) vs 564,087 (2025) = -17.8% (accession 0000794170-26-000118, line 244). Quarter and full‑year periods are distinct.",
+  "rationale": "The YoY operating‑income decline of –17.8% for the quarter is the single metric that drives the Hold stance; it signals weakening earnings power while other strengths (cash conversion >1, solid balance sheet) are insufficient to outweigh the downside.",
+  "risks": [
+    "Operating‑income decline of 19.3% YoY (full year) and -17.8% (quarter) reduces earnings momentum.",
+    "Backlog value fell 2% YoY, indicating possible demand slowdown.",
+    "Spec‑home expansion improves speed but compresses gross margins."
+  ],
+  "insight": {
+    "line": "Insight: The company generated $1.2 billion of operating cash flow in FY 2026, which exceeds its FY 2026 net income of $1.133 billion—a fact not mentioned in the release’s first paragraph.",
+    "quote": "generated $1.2 billion of operating cash flow",
+    "filing": "10-Q",
+    "accession_number": "0000794170-26-000118",
+    "line_start": 55,
+    "line_end": 56
+  }
+}

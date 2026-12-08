@@ -1,0 +1,78 @@
+{
+  "competitive_position": [
+    {
+      "claim": "The company builds luxury homes in more than sixty U.S. markets for a broad range of affluent buyers, from first‑time to second‑home owners.",
+      "quote": "Our business mix consists of both product mix, which includes multiple home types and sizes that are marketed and sold to a broad range of luxury buyers... over sixty markets across the United States.",
+      "filing": "10-Q",
+      "accession_number": "0000794170-26-000102",
+      "line_start": 2875,
+      "line_end": 2876
+    },
+    {
+      "claim": "Geographic segmentation is organized into five regions (North, Mid‑Atlantic, South, Mountain, Pacific).",
+      "quote": "We operate in the following five geographic segments… North… Mid‑Atlantic… South… Mountain… Pacific.",
+      "filing": "10-Q",
+      "accession_number": "0000794170-26-000102",
+      "line_start": 3073,
+      "line_end": 3074
+    }
+  ],
+  "catalysts": [
+    {
+      "claim": "Net contracts signed rose 5% in units and 4% in dollar value YoY in the three‑month period ended July 31 2026.",
+      "quote": "In the three months ended July 31, 2026, we signed 2,508 net contracts for an aggregate value of $2.52 billion, a 5% increase in units and 4% increase in dollars compared to the prior year period.",
+      "filing": "10-Q",
+      "accession_number": "0000794170-26-000102",
+      "line_start": 2920,
+      "line_end": 2922
+    }
+  ],
+  "recent_developments": [
+    {
+      "claim": "Spec home construction has been expanded, allowing faster delivery but at lower gross margin.",
+      "quote": "In recent years we have increased the number of homes we start without a buyer (“spec homes”). In general, we are able to build our spec homes faster and more efficiently than build‑to‑order homes, and spec homes allow us to attract buyers who are looking for a quicker move‑in schedule, although the gross margin on spec homes is generally lower than build‑to‑order homes.",
+      "filing": "10-Q",
+      "accession_number": "0000794170-26-000102",
+      "line_start": 2922,
+      "line_end": 2924
+    },
+    {
+      "claim": "A strategic sale of approximately half of the Apartment Living portfolio generated $284.1 million of land‑sale revenue and $18.8 million pre‑tax gain in the nine‑month period ending July 31 2026.",
+      "quote": "During the nine‑month period ended July 31, 2026 we recognized $284.1 million of land sales and other revenues… and a pre‑tax net land sale gain of $18.8 million.",
+      "filing": "10-Q",
+      "accession_number": "0000794170-26-000102",
+      "line_start": 2974,
+      "line_end": 2976
+    }
+  ],
+  "limitations": [
+    "The filing does not disclose forward‑looking demand forecasts beyond the qualitative outlook in Management’s Discussion.",
+    "No segment‑level cash‑flow data are provided, limiting assessment of individual regional profitability."
+  ],
+  "insight": {
+    "filing": "10-Q",
+    "accession_number": "0000794170-26-000102",
+    "line_start": 2913,
+    "line_end": 2914,
+    "line": "Backlog value was $6.24 billion at July 31 2026, a 2% decline from the prior year.",
+    "quote": "Backlog – value $ | 6,238.5 | $ | 6,376.2 | (2) | %"
+  },
+  "business_model": [
+    {
+      "claim": "Revenue is driven almost entirely by home‑sales, which generated $2.66 billion in the three‑month period and $7.02 billion in the nine‑month period ending July 31 2026.",
+      "quote": "Home sales | $ | 2,652.5 | $ | 2,881.0 | (8) … $ | 7,019.9 | $ | 7,428.2 | (5) % … Total revenue 2,658.8 | 2,945.1 (10% decline).",
+      "filing": "10-Q",
+      "accession_number": "0000794170-26-000102",
+      "line_start": 2881,
+      "line_end": 2885
+    },
+    {
+      "claim": "Land sales and other activities contribute a modest amount ($315.7 million for nine months) but can be volatile, as indicated by a $10.1 million impairment charge in the nine‑month period.",
+      "quote": "Land sales and other | 315.7 | 115.1 | NM … During the nine‑month periods … we recognized $10.1 million of impairment charges…",
+      "filing": "10-Q",
+      "accession_number": "0000794170-26-000102",
+      "line_start": 2883,
+      "line_end": 2980
+    }
+  ]
+}

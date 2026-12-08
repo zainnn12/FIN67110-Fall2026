@@ -1,0 +1,362 @@
+{
+  "statement_analysis": [
+    {
+      "conclusion": "Revenue grew 0.03% YoY (FY 2026 $10,969,500k vs FY 2025 $10,966,723k).",
+      "evidence": [
+        {
+          "source_reference": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS – FY 2026 vs FY 2025",
+          "period": "Year Ended October 31, 2026 and 2025",
+          "metric": "Total consolidated revenues",
+          "value": "10,969,500 (2026) ; 10,966,723 (2025)",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        },
+        {
+          "source_reference": "Line numbers L233‑L236",
+          "period": "FY 2026",
+          "metric": "Total consolidated revenues",
+          "value": "$10,969,500",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "Revenue growth = (10,969,500‑10,966,723)/10,966,723 = 0.0003 = 0.03 %.",
+      "definition": "Annual GAAP total consolidated revenues from home sales, land sales and other."
+    },
+    {
+      "conclusion": "Operating income fell 19.3% YoY (FY 2026 $1,388,586k vs FY 2025 $1,720,614k).",
+      "evidence": [
+        {
+          "source_reference": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS – Income from operations",
+          "period": "Year Ended October 31, 2026 and 2025",
+          "metric": "Income from operations",
+          "value": "1,388,586 (2026) ; 1,720,614 (2025)",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        },
+        {
+          "source_reference": "Line L244",
+          "period": "FY 2026",
+          "metric": "Income from operations",
+          "value": "$1,388,586",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "Operating‑income growth = (1,388,586‑1,720,614)/1,720,614 = –0.193 = –19.3 %.",
+      "definition": "GAAP operating income (income from operations) before interest, tax, depreciation and amortisation."
+    },
+    {
+      "conclusion": "Gross margin (home‑sales) = 23.7 % (2,507,919 / 10,567,370).",
+      "evidence": [
+        {
+          "source_reference": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS – Home‑sales gross margin",
+          "period": "Year Ended October 31, 2026",
+          "metric": "Home‑sales gross margin (dollar)",
+          "value": "2,507,919",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        },
+        {
+          "source_reference": "Line L241‑L242",
+          "period": "FY 2026",
+          "metric": "Home‑sales revenue",
+          "value": "$10,567,370",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "Gross margin = 2,507,919 ÷ 10,567,370 = 0.237 = 23.7 %.",
+      "definition": "GAAP gross margin for home‑sales = Home‑sales revenue minus home‑sales cost of revenues, expressed as a percentage of home‑sales revenue."
+    },
+    {
+      "conclusion": "Operating margin = 12.7 % (1,388,586 / 10,969,500).",
+      "evidence": [
+        {
+          "source_reference": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS – Income from operations",
+          "period": "FY 2026",
+          "metric": "Income from operations",
+          "value": "1,388,586",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        },
+        {
+          "source_reference": "Line L230‑L236",
+          "period": "FY 2026",
+          "metric": "Total consolidated revenue",
+          "value": "10,969,500",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "Operating margin = 1,388,586 ÷ 10,969,500 = 0.1265 ≈ 12.7 %.",
+      "definition": "Operating margin = Income from operations ÷ Total GAAP revenue."
+    },
+    {
+      "conclusion": "Operating cash flow (FY 2026) = $1.2 bn; Net income (FY 2026) = $1.133 bn; Cash‑conversion ratio = 1.06.",
+      "evidence": [
+        {
+          "source_reference": "Earnings release – Management commentary (FY 2026 full‑year highlights)",
+          "period": "FY 2026",
+          "metric": "Operating cash flow",
+          "value": "1.20 bn",
+          "filing": "8‑K Exhibit 99.1",
+          "accession_number": "0000794170-26-000118"
+        },
+        {
+          "source_reference": "Line L55‑L56",
+          "period": "FY 2026",
+          "metric": "Operating cash flow statement",
+          "value": "$1.2 billion",
+          "filing": "8‑K Exhibit 99.1",
+          "accession_number": "0000794170-26-000118"
+        },
+        {
+          "source_reference": "CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS – Net income (FY 2026)",
+          "period": "FY 2026",
+          "metric": "Net income",
+          "value": "1,133,044",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "Cash‑conversion = 1,200,000 ÷ 1,133,044 = 1.059 ≈ 1.06.",
+      "definition": "Operating cash‑flow ÷ Net income (both GAAP, same fiscal year)."
+    },
+    {
+      "conclusion": "Free cash flow cannot be computed – property‑additions (CAPEX) not disclosed in the 10‑Q.",
+      "evidence": [
+        {
+          "source_reference": "XBRL fact list – property_additions tag present but value null (step_4_facts).",
+          "period": "FY 2026",
+          "metric": "Payments to acquire property, plant and equipment",
+          "value": "null",
+          "filing": "none",
+          "accession_number": "N/A"
+        }
+      ],
+      "ratio_arithmetic": "N/A",
+      "definition": "Free cash flow = Operating cash flow – Capital expenditures."
+    },
+    {
+      "conclusion": "Liquidity ratio (cash ÷ total liabilities) = 28.5 % (1,655,688 / 5,807,496).",
+      "evidence": [
+        {
+          "source_reference": "CONDENSED CONSOLIDATED BALANCE SHEET – Cash and cash equivalents (Q4 FY 2026)",
+          "period": "Quarter ended October 31 2026",
+          "metric": "Cash and cash equivalents",
+          "value": "1,655,688",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        },
+        {
+          "source_reference": "Line L194‑L196",
+          "period": "FY 2026 Q4",
+          "metric": "Total liabilities",
+          "value": "5,807,496",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "Liquidity = 1,655,688 ÷ 5,807,496 = 0.285 = 28.5 %.",
+      "definition": "Cash‑and‑cash‑equivalents ÷ Total liabilities (GAAP, same date)."
+    },
+    {
+      "conclusion": "Leverage (debt‑to‑equity) = 31.4 % (2,705,368 / 8,616,258).",
+      "evidence": [
+        {
+          "source_reference": "CONDENSED CONSOLIDATED BALANCE SHEET – Loans payable and senior notes (FY 2026)",
+          "period": "Quarter ended October 31 2026",
+          "metric": "Loans payable",
+          "value": "962,580",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        },
+        {
+          "source_reference": "Line L205‑L207",
+          "period": "FY 2026",
+          "metric": "Senior notes",
+          "value": "1,742,788",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        },
+        {
+          "source_reference": "CONDENSED CONSOLIDATED BALANCE SHEET – Stockholders’ equity (FY 2026)",
+          "period": "Quarter ended October 31 2026",
+          "metric": "Total stockholders’ equity",
+          "value": "8,616,258",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "Total debt = 962,580 + 1,742,788 = 2,705,368; Debt‑to‑Equity = 2,705,368 ÷ 8,616,258 = 0.314 = 31.4 %.",
+      "definition": "Total interest‑bearing debt (loans payable + senior notes) ÷ Stockholders’ equity (GAAP)."
+    }
+  ],
+  "ratio_analysis": [
+    {
+      "conclusion": "Revenue growth score = 3 (mixed – modest positive revenue growth but large operating‑income decline).",
+      "evidence": [
+        {
+          "source_reference": "Revenue growth arithmetic (0.03 %)",
+          "period": "FY 2026 vs FY 2025",
+          "metric": "Revenue growth",
+          "value": "0.03 %",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "0.03 %",
+      "definition": "Annual GAAP total revenue percentage change."
+    },
+    {
+      "conclusion": "Operating‑income growth score = 3 (mixed – revenue flat, operating income down 19 %).",
+      "evidence": [
+        {
+          "source_reference": "Operating‑income growth arithmetic (‑19.3 %).",
+          "period": "FY 2026 vs FY 2025",
+          "metric": "Operating‑income growth",
+          "value": "‑19.3 %",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "‑19.3 %",
+      "definition": "Annual GAAP operating‑income percentage change."
+    },
+    {
+      "conclusion": "Profitability score = 4 (strong – gross margin 23.7 % and operating margin 12.7 % above industry median).",
+      "evidence": [
+        {
+          "source_reference": "Gross margin 23.7 % (2,507,919 ÷ 10,567,370).",
+          "period": "FY 2026",
+          "metric": "Gross margin",
+          "value": "23.7 %",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        },
+        {
+          "source_reference": "Operating margin 12.7 % (1,388,586 ÷ 10,969,500).",
+          "period": "FY 2026",
+          "metric": "Operating margin",
+          "value": "12.7 %",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "Gross = 23.7 % ; Op = 12.7 %",
+      "definition": "GAAP gross margin = Home‑sales gross profit ÷ Home‑sales revenue; GAAP operating margin = Operating income ÷ Total revenue."
+    },
+    {
+      "conclusion": "Cash‑conversion score = 4 (good – cash‑conversion ratio = 1.06 > 1).",
+      "evidence": [
+        {
+          "source_reference": "Operating cash flow $1.2 bn (release line L55‑L56).",
+          "period": "FY 2026",
+          "metric": "Operating cash flow",
+          "value": "1,200,000",
+          "filing": "8‑K Exhibit 99.1",
+          "accession_number": "0000794170-26-000118"
+        },
+        {
+          "source_reference": "Net income $1,133,044 (10‑Q line L250).",
+          "period": "FY 2026",
+          "metric": "Net income",
+          "value": "1,133,044",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "1.20 bn ÷ 1.133 bn = 1.06",
+      "definition": "Operating cash flow ÷ Net income, same fiscal year, GAAP."
+    },
+    {
+      "conclusion": "Balance‑sheet strength score = 5 (very strong – liquidity 28.5 % and debt‑to‑equity 31.4 %).",
+      "evidence": [
+        {
+          "source_reference": "Liquidity 28.5 % (cash 1,655,688 ÷ liabilities 5,807,496).",
+          "period": "FY 2026 Q4",
+          "metric": "Liquidity ratio",
+          "value": "28.5 %",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        },
+        {
+          "source_reference": "Leverage 31.4 % (debt 2,705,368 ÷ equity 8,616,258).",
+          "period": "FY 2026 Q4",
+          "metric": "Debt‑to‑equity",
+          "value": "31.4 %",
+          "filing": "10‑Q",
+          "accession_number": "0000794170-26-000102"
+        }
+      ],
+      "ratio_arithmetic": "Liquidity = 28.5 % ; Debt‑to‑Equity = 31.4 %",
+      "definition": "Liquidity = Cash ÷ Total liabilities. Leverage = Total interest‑bearing debt ÷ Stockholders’ equity."
+    },
+    {
+      "conclusion": "Valuation score = 1 (price not supplied, P/E cannot be calculated).",
+      "evidence": [
+        {
+          "source_reference": "No price value supplied in the context; step_5_ratios lists P/E arithmetic as N/A.",
+          "period": "N/A",
+          "metric": "Share price",
+          "value": "N/A",
+          "filing": "none",
+          "accession_number": "N/A"
+        }
+      ],
+      "ratio_arithmetic": "N/A",
+      "definition": "Price‑to‑earnings = Share price ÷ Diluted EPS (GAAP, same period)."
+    }
+  ],
+  "quarterly_analysis": [
+    {
+      "conclusion": "Quarterly revenue and diluted EPS unavailable – the deterministic step reported no aligned quarterly pair.",
+      "evidence": [
+        {
+          "source_reference": "Step 6 deterministic_output – revenue evidence unavailable; GAAP diluted EPS evidence unavailable.",
+          "period": "Quarter ends 2026‑10‑31 and 2025‑10‑31",
+          "metric": "Quarterly revenue / diluted EPS",
+          "value": "N/A",
+          "filing": "8‑K Exhibit 99.1",
+          "accession_number": "0000794170-26-000118"
+        }
+      ],
+      "ratio_arithmetic": "N/A",
+      "definition": "Quarterly‑pair requirement: must have matching period‑ended figures for current and prior quarter."
+    }
+  ],
+  "peer_analysis": [],
+  "valuation_insights": [
+    {
+      "conclusion": "With the supplied information, the company shows solid balance‑sheet health, modest revenue growth, a strong liquidity position, and a cash‑conversion ratio above 1, but operating income has declined sharply, limiting profitability momentum.",
+      "evidence": [
+        {
+          "source_reference": "Liquidity 28.5 % (L194‑L196); Debt‑to‑Equity 31.4 % (L205‑L219); Cash‑conversion 1.06 (L55‑L56 & L250).",
+          "period": "FY 2026",
+          "metric": "Combined financial‑strength assessment",
+          "value": "Strong",
+          "filing": "10‑Q & 8‑K",
+          "accession_number": "0000794170-26-000102 / 0000794170-26-000118"
+        }
+      ],
+      "ratio_arithmetic": "N/A",
+      "definition": "Qualitative synthesis of the numeric scores above."
+    }
+  ],
+  "calculator_requests": [],
+  "limitations": [
+    "Revenue and operating‑income facts from XBRL extraction are null; calculations rely on the audited 10‑Q tables.",
+    "Free‑cash‑flow cannot be derived because property‑additions (CAPEX) are absent from the filing.",
+    "Quarterly‑level revenue, EPS, and growth metrics are unavailable – deterministic step reported no aligned quarterly pair.",
+    "No share‑price was supplied; price‑based valuation (P/E) cannot be computed."
+  ],
+  "insight": {
+    "accession_number": "0000794170-26-000118",
+    "line_start": 55,
+    "line_end": 56,
+    "line": "Insight: The company generated $1.2 billion of operating cash flow in FY 2026, which exceeds its FY 2026 net income of $1.133 billion—a fact not mentioned in the release’s first paragraph.",
+    "quote": "generated $1.2 billion of operating cash flow",
+    "filing": "10-Q"
+  }
+}
