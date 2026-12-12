@@ -935,6 +935,54 @@ def extract_aligned_facts(
     }
 
 
+VALUATION_FACT_KEYS = (
+    "net_income", "depreciation_and_amortization", "property_additions", "diluted_shares",
+)
+
+
+def extract_annual_valuation_facts(
+    company_facts: dict[str, Any], filing: Filing | None
+) -> dict[str, Any]:
+    """Read valuation inputs from one annual filing, independent of report scope."""
+    if filing is None or filing.form != "10-K":
+        return {}
+    end = parse_iso_date(filing.report_date)
+    if end is None:
+        return {}
+    taxonomy = company_facts.get("facts", {}).get("us-gaap", {})
+    result: dict[str, Any] = {}
+    for definition in FACT_DEFINITIONS:
+        if definition.key not in VALUATION_FACT_KEYS:
+            continue
+        tags = definition.tags
+        if definition.key == "depreciation_and_amortization":
+            tags = (tags[0], "DepreciationAndAmortization", *tags[1:])
+        for tag in tags:
+            unit, points = annual_points(taxonomy.get(tag, {}), definition)
+            if unit not in definition.preferred_units:
+                continue
+            matches = {
+                (start.isoformat(), point["val"])
+                for point in points
+                if point.get("form") == "10-K"
+                and point.get("accn") == filing.accession_number
+                and point.get("end") == filing.report_date
+                and (start := parse_iso_date(point.get("start"))) is not None
+                and 360 <= (end - start).days <= 372
+            }
+            if len(matches) != 1:
+                continue
+            start, value = next(iter(matches))
+            result[definition.key] = {
+                "tag": tag, "unit": unit, "current": {
+                    "val": value, "form": "10-K", "accn": filing.accession_number,
+                    "start": start, "end": filing.report_date, "filed": filing.filing_date,
+                },
+            }
+            break
+    return result
+
+
 def format_fact_value(value: Any, unit: str | None) -> str:
     if value is None:
         return "N/A"
@@ -1194,7 +1242,7 @@ RELEASE_PERIOD_HEADING_RE = re.compile(
     re.IGNORECASE,
 )
 RELEASE_INCOME_STATEMENT_RE = re.compile(
-    r"\bconsolidated\s+statements?\s+of\s+"
+    r"\bconsolidated\s+(?:condensed\s+)?statements?\s+of\s+"
     r"(?:income|operations|earnings|comprehensive\s+income)\b",
     re.IGNORECASE,
 )
@@ -1438,10 +1486,13 @@ def _release_metric_pair(
 def _select_release_revenue(
     lines: Sequence[str], headers: dict[int, ReleaseQuarterColumns | None]
 ) -> ReleaseMetricPair | None:
-    candidates: list[tuple[int, int, ReleaseMetricPair]] = []
+    candidates: list[tuple[bool, int, int, ReleaseMetricPair]] = []
     for index, line in enumerate(lines):
         label = _release_row_label(line)
         if NON_GAAP_LABEL_RE.search(label) or not REVENUE_ROW_LABEL_RE.fullmatch(label):
+            continue
+        # A guidance midpoint and its tolerance are not two reported periods.
+        if re.search(r"±|\+\s*/?\s*[-−]", line):
             continue
         pair = _release_metric_pair(lines, index, headers, monetary_total=True)
         if pair is None:
@@ -1451,8 +1502,8 @@ def _select_release_revenue(
         if label_folded.startswith("total "):
             label_score += 20
         score = _release_context_score(lines, index) + label_score
-        candidates.append((score, -index, pair))
-    return max(candidates, default=(0, 0, None), key=lambda item: item[:2])[2]
+        candidates.append((pair.period_ends is not None, score, -index, pair))
+    return max(candidates, default=(False, 0, 0, None), key=lambda item: item[:3])[3]
 
 
 def _select_release_gaap_diluted_eps(
@@ -2051,7 +2102,10 @@ class EquityResearchDataDesk:
         output_dir = self.ensure_output_dir()
         json_path = output_dir / "facts.json"
         csv_path = output_dir / "facts.csv"
-        save_json(json_path, fact_set)
+        annual_facts = extract_annual_valuation_facts(
+            self.company_facts, self.ensure_filings().get("10-K")
+        )
+        save_json(json_path, {**fact_set, "annual_valuation_facts": annual_facts})
         save_facts_csv(csv_path, fact_set)
         print(f"Saved facts: {json_path}")
         print(f"Saved facts: {csv_path}")

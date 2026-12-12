@@ -15,18 +15,52 @@ sys.path.insert(0, str(ROOT / "skills" / "spinoff-seeker" / "scripts"))
 from dotenv import dotenv_values
 from research_roles import build_role_client, number_document_lines
 from spinoff_worksheet_hook import validate_report
-from closes_reader import FinancialDatasetsClosesReader
+from closes_reader import CloseReaderError, FinancialDatasetsClosesReader
 
 CONFIG = json.loads((Path(__file__).parent / "worksheet_config.json").read_text())
 PERSONA = (Path(__file__).parent / "investor_persona.md").read_text()
 Q = Decimal("0.01")
 FORM10_EXTRACTION_SPECS = {
-    "0001193125-26-409182": {"form":"10-12B/A","lines":{
-        "net_income": (1791, "Net (loss) income and comprehensive (loss) income", -1, "Pro forma net loss", "USD"),
-        "depreciation_and_amortization": (1781, "Depreciation and amortization", -1, "Pro forma depreciation and amortization", "USD"),
-        "property_additions": (5108, "Capital expenditures", 0, "Historical capital expenditures for the matching fiscal year", "USD"),
-        "diluted_shares": (1797, "Diluted", -1, "Pro forma diluted weighted-average shares", "shares"),
-    }},
+    "0001193125-26-409182": {
+        "form": "10-12B/A", "period": ("2025-07-01", "2026-06-30"),
+        "headings": {1769: "For the Year Ended June 30, 2026",
+                     1770: "in thousands, except per share data", 5088: "Years Ended June 30"},
+        "lines": {
+            "net_income": (1791, "Net (loss) income and comprehensive (loss) income", -1, "Pro forma net loss", "USD"),
+            "depreciation_and_amortization": (1781, "Depreciation and amortization", -1, "Pro forma depreciation and amortization", "USD"),
+            "property_additions": (5108, "Capital expenditures", 0, "Historical capital expenditures for the matching fiscal year", "USD"),
+            "diluted_shares": (1797, "Diluted", -1, "Pro forma diluted weighted-average shares", "shares"),
+        },
+    },
+    "0001193125-26-241891": {
+        "form": "10-12B/A", "period": ("2024-12-29", "2026-01-03"),
+        "headings": {2282: "FOR THE FISCAL YEAR ENDED JANUARY 3, 2026",
+                     2283: "in thousands, except per share amounts", 2284: "Autonomous Entity Adjustments | Pro Forma",
+                     2299: "Weighted average common shares outstanding",
+                     4516: "FOR THE FISCAL YEARS ENDED JANUARY 3, 2026", 4517: "amounts in thousands"},
+        "lines": {
+            "net_income": (2295, "Net earnings", -1, "Pro forma annual net earnings", "USD"),
+            "depreciation_and_amortization": (4522, "Depreciation and amortization", 0, "Historical depreciation and amortization for the matching fiscal year", "USD"),
+            "property_additions": (4536, "Additions to property, plant and equipment", 0, "Historical capital expenditures for the matching fiscal year", "USD"),
+            "diluted_shares": (2301, "Diluted", -1, "Pro forma diluted weighted-average shares", "shares"),
+        },
+    },
+    "0001628280-26-041399": {
+        "form": "10-12B/A", "period": ("2025-01-01", "2025-12-31"), "scale": 1_000_000,
+        "headings": {
+            1014: "For the Year Ended December 31, 2025 (in millions, except per share amounts)",
+            1035: "common shares outstanding",
+            3415: "COMBINED STATEMENTS OF CASH FLOWS",
+            3416: "Dollars in millions", 3417: "Years Ended December 31", 3418: "2025 | 2024 | 2023",
+        },
+        "lines": {
+            "net_income": (1031, "Net income attributable to Aerospace", -1, "Pro forma annual net income attributable to Aerospace", "USD"),
+            "depreciation_and_amortization": ((3422, 3423), ("Depreciation", "Amortization"), 0,
+                                            "Historical depreciation and amortization for the matching fiscal year", "USD"),
+            "property_additions": (3437, "Capital expenditures", 0, "Historical capital expenditures for the matching fiscal year", "USD"),
+            "diluted_shares": (1037, "Diluted", -1, "Pro forma diluted weighted-average shares", "shares"),
+        },
+    },
 }
 
 def low_case_equity(cash_flow, assumptions=None):
@@ -45,19 +79,19 @@ def fact_value(facts, key):
     if current.get("val") is None: return None, item, current
     return Decimal(str(current["val"])), item, current
 
-def _table_numbers(line: str) -> list[int]:
+def _table_numbers(line: str) -> list[Decimal]:
     """Read signed table values from saved SEC text without using prose numbers."""
     values=[]
-    pattern=re.compile(r"\(\s*([\d,]+)\s*\|?\s*\)|(?<![A-Za-z0-9])([\d,]+)(?![A-Za-z0-9])")
+    pattern=re.compile(r"\(\s*([\d,]+(?:\.\d+)?)\s*\|?\s*\)|(?<![A-Za-z0-9])([\d,]+(?:\.\d+)?)(?![A-Za-z0-9])")
     for match in pattern.finditer(line):
         negative=match.group(1) is not None
         raw=match.group(1) or match.group(2)
-        value=int(raw.replace(",",""))
+        value=Decimal(raw.replace(",",""))
         values.append(-value if negative else value)
     return values
 
 def parse_form10_comparable_annual_pro_forma(path: Path, *, accession: str | None = None):
-    """Extract the matching annual MSGR Form 10 basis from saved text.
+    """Extract a reviewed comparable annual Form 10 basis from saved text.
 
     The parser fails closed if the annual header, units, labels, line locations, or
     accession filename do not match the saved evidence. It never reads a 10-Q.
@@ -78,37 +112,36 @@ def parse_form10_comparable_annual_pro_forma(path: Path, *, accession: str | Non
         line=lines[number-1]
         if label not in line: raise ValueError(f"Saved Form 10 line {number} does not contain {label!r}.")
         return line
-    annual_header=saved_line(1769,"For the Year Ended June 30")
-    saved_line(1770,"in thousands, except per share data")
-    saved_line(5088,"Years Ended June 30")
-    year_match=re.search(r"June 30, (\d{4})",annual_header)
-    if not year_match: raise ValueError("Form 10 annual period end is not identifiable.")
-    year=int(year_match.group(1)); start=date(year-1,7,1); end=date(year,6,30)
+    for line_no, heading in extraction["headings"].items():
+        saved_line(line_no, heading)
+    start, end = extraction["period"]
     try: source_path=str(path.relative_to(ROOT))
     except ValueError: source_path=str(path)
-    facts={}
-    for key,(line_no,label,position,description,unit) in extraction["lines"].items():
-        quote=saved_line(line_no,label)
-        values=_table_numbers(quote)
-        if not values: raise ValueError(f"No table value found at saved Form 10 line {line_no}.")
-        source_value=values[position]
-        value=source_value*1_000
-        facts[key]={
-            "label":description,
-            "taxonomy":"Form 10 information statement",
-            "tag":description,
-            "unit":unit,
-            "source_unit":"USD thousands" if unit=="USD" else "shares in thousands",
-            "source_path":source_path,
-            "source_line":line_no,
-            "source_quote":quote,
-            "current":{"val":value,"start":start.isoformat(),"end":end.isoformat(),
-                       "accn":saved_accession,"form":extraction["form"],"source_line":line_no,
-                       "source_path":source_path,"source_unit":"USD thousands" if unit=="USD" else "shares in thousands"},
+    scale = extraction.get("scale", 1_000)
+    scale_name = "millions" if scale == 1_000_000 else "thousands"
+    facts = {}
+    for key, (line_no, label, position, description, unit) in extraction["lines"].items():
+        numbers = (line_no,) if isinstance(line_no, int) else line_no
+        labels = (label,) if isinstance(label, str) else label
+        quotes = [saved_line(number, expected) for number, expected in zip(numbers, labels, strict=True)]
+        values = [_table_numbers(quote) for quote in quotes]
+        if any(not -len(row) <= position < len(row) for row in values):
+            raise ValueError(f"A Form 10 table value is missing for {description}.")
+        value = int(sum(row[position] for row in values) * scale)
+        source_unit = f"USD {scale_name}" if unit == "USD" else f"shares in {scale_name}"
+        facts[key] = {
+            "label": description, "taxonomy": "Form 10 information statement", "tag": description,
+            "unit": unit, "source_unit": source_unit, "source_path": source_path,
+            "source_line": numbers[0], "source_lines": list(numbers), "source_quote": "\n".join(quotes),
+            "current": {
+                "val": value, "start": start, "end": end, "accn": saved_accession, "form": extraction["form"],
+                "source_line": numbers[0], "source_path": source_path, "source_unit": source_unit,
+            },
         }
-    return {"facts":facts,"accession":saved_accession,"form":extraction["form"],
-            "period_start":start.isoformat(),"period_end":end.isoformat(),
-            "source_path":source_path,"source_units":"USD thousands, except shares in thousands"}
+    return {"facts": facts, "accession": saved_accession, "form": extraction["form"],
+            "period_start": start, "period_end": end,
+            "source_path": source_path, "source_units": f"USD {scale_name}, except shares in {scale_name}"}
+
 
 def aligned_owner_cash_flow(data):
     required=("net_income","depreciation_and_amortization","property_additions","diluted_shares")
@@ -151,11 +184,12 @@ def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None,
     if not facts_path.is_file(): raise ValueError(f"Missing saved facts.json in {run_dir}")
     data = json.loads(facts_path.read_text())
     if distribution_date and not data.get("reported_after_spin_ttm") and not data.get("worksheet_basis"):
-        earnings = (data.get("facts", {}).get("net_income") or {}).get("current") or {}
+        saved_annual = data.get("annual_valuation_facts") or data.get("facts", {})
+        earnings = (saved_annual.get("net_income") or {}).get("current") or {}
         start = earnings.get("start")
         if start and date.fromisoformat(start) > date.fromisoformat(distribution_date):
             # The existing matcher still requires a full year and one filing for all inputs.
-            data["reported_after_spin_ttm"] = data.get("facts", {})
+            data["reported_after_spin_ttm"] = saved_annual
     parsed_form10=None
     if form10_evidence is not None:
         parsed_form10=parse_form10_comparable_annual_pro_forma(form10_evidence,accession=form10_accession)
@@ -187,9 +221,9 @@ def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None,
               "view": "Not computed", "conviction": "Not computed", "inputs": {}, "source_evidence": []}
     if parsed_form10:
         result["source_evidence"].append(parsed_form10["source_path"])
-        result["correction_note"]="The original saved worksheet did not identify the available comparable annual Form 10 inputs. This regenerated worksheet corrects that selector result; it does not annualize the pre-spin 10-Q."
+        result["correction_note"]="The valuation uses one annual Form 10 period. Historical cash-flow inputs are identified alongside the pro forma figures in the input citations."
     for key, (value, item, point) in vals.items():
-        result["inputs"][key] = {"value": str(value) if value is not None else None, "tag": item.get("tag"), "unit":item.get("unit"), "source_unit":item.get("source_unit"), "period_start": point.get("start"), "period_end": point.get("end"), "accession": point.get("accn"), "form": point.get("form"), "source_path":item.get("source_path") or point.get("source_path"), "source_line":item.get("source_line") or point.get("source_line"), "source_quote":item.get("source_quote")}
+        result["inputs"][key] = {"value": str(value) if value is not None else None, "tag": item.get("tag"), "unit":item.get("unit"), "source_unit":item.get("source_unit"), "period_start": point.get("start"), "period_end": point.get("end"), "accession": point.get("accn"), "form": point.get("form"), "source_path":item.get("source_path") or point.get("source_path"), "source_line":item.get("source_line") or point.get("source_line"), "source_lines":item.get("source_lines"), "source_quote":item.get("source_quote")}
     if base_usd is not None and shares is not None and shares > 0:
         base_m = base_usd / Decimal(1_000_000)
         shares_m = shares / Decimal(1_000_000)
@@ -295,13 +329,14 @@ def offline_persona(result, run_dir):
     """Create correction prose from deterministic results and a saved insight only."""
     saved_path=run_dir/"persona_model_call.json"
     saved=json.loads(saved_path.read_text()) if saved_path.is_file() else {}
-    accession=result.get("inputs",{}).get("net_income",{}).get("accession","not known")
-    analysis=("Correction note: the original saved worksheet stated that no comparable annual Form 10 inputs were identified. "
-              f"The saved Form 10 accession {accession} supplies one matching fiscal-year basis for 2025-07-01 through 2026-06-30. "
-              "The corrected deterministic selector uses that annual basis. It does not annualize the pre-spin three-month 10-Q or mix periods. "
-              "Owner cash flow is negative, so the low-case equity value and low-case value per share are zero. The saved positive close is above that low case; conviction remains Low. "
-              "Parent-burden and complete first-30-day insider evidence remain unavailable.")
-    return {"analysis":analysis,"insight":saved.get("insight","No additional saved filing-supported insight is available.")}
+    if result.get("base_owner_cash_flow_usd_millions") is None:
+        analysis = "A comparable cash-flow basis is needed to estimate a value."
+    elif result.get("last_eligible_close_usd") is None:
+        analysis = "The worksheet estimates value from the cited annual inputs. A dated close is needed for the price comparison."
+    else:
+        analysis = f"The worksheet compares the closing price with the low case. {result['view']}."
+    return {"analysis": analysis, "insight": saved.get("insight", "No additional filing-supported insight was selected.")}
+
 
 def apply_saved_market_data(result, run_dir):
     """Load only an existing close file; never call a market-data client."""
@@ -379,7 +414,8 @@ def score_persona_criteria(result,run_dir,data):
     return result
 
 def calculate_liquidity(result, run_dir):
-    close_rows=json.loads((run_dir/"worksheet_closes.json").read_text()).get("closes",[])
+    close_path = run_dir / "worksheet_closes.json"
+    close_rows = json.loads(close_path.read_text()).get("closes", []) if close_path.is_file() else []
     if close_rows:
         dollar_volumes=[]
         for row in close_rows:
@@ -394,7 +430,10 @@ def calculate_liquidity(result, run_dir):
             if share_percent is not None:
                 result["liquidity_display"] = {
                     "median_usd": f"{money(median):,}",
-                    "purchase_percent": f"{share_percent.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%",
+                    "purchase_percent": (
+                        "<0.0001%" if 0 < share_percent < Decimal("0.0001")
+                        else f"{share_percent.quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP):f}".rstrip("0").rstrip(".") + "%"
+                    ),
                 }
     if result["base_owner_cash_flow_usd_millions"] is not None and result["diluted_shares_millions"] and result["last_eligible_close_usd"]:
         low=Decimal(result.get("low_equity_value_usd_millions",0))/Decimal(result["diluted_shares_millions"])
@@ -414,29 +453,54 @@ def calculate_liquidity(result, run_dir):
     score_persona_criteria(result,run_dir,data)
     return result
 
+def display_number(value, places=2):
+    if value is None:
+        return "not known"
+    quantum = Decimal(1).scaleb(-places)
+    return f"{Decimal(str(value)).quantize(quantum, rounding=ROUND_HALF_UP):,.{places}f}"
+
+
+def worksheet_display(result):
+    """Save the rounded figures checked by the numeric hook alongside full precision inputs."""
+    places = {
+        "base_owner_cash_flow_usd_millions": 3, "diluted_shares_millions": 3,
+        "low_equity_value_usd_millions": 2, "low_value_per_share_usd": 2,
+        "mid_value_per_share_usd": 2, "last_eligible_close_usd": 2,
+    }
+    return {key: display_number(result.get(key), digits) for key, digits in places.items()}
+
+
 def format_output(result, persona):
-    def f(v, places=2):
-        if v is None: return "not known"
-        quantum=Decimal(1).scaleb(-places)
-        return f"{Decimal(str(v)).quantize(quantum,rounding=ROUND_HALF_UP):,.{places}f}"
+    f = display_number
+    display_values = result.get("display_values") or worksheet_display(result)
     insight=persona.get("insight","No filing-supported insight is available.")
     insight=re.sub(r"^Insight:\s*", "", insight, flags=re.I)
     lines = ["Why it may be cheap—or why it is not", "", persona.get("analysis", "Evidence-bound analysis unavailable."), f"Ticker: {result['ticker']}"]
     if result.get("correction_note"):
         lines.extend(["", "Correction record", "", result["correction_note"]])
+    for status in ("market_data_status", "persona_status"):
+        if result.get(status):
+            lines.extend(["", result[status]])
     inputs=result.get("inputs",{})
     if inputs.get("net_income",{}).get("accession"):
-        net=inputs["net_income"]; da=inputs["depreciation_and_amortization"]; capex=inputs["property_additions"]; shares=inputs["diluted_shares"]
-        lines.extend(["", "Matched Form 10 basis", "",
-                      f"Accession: {net['accession']}; form: {net['form']}; period: {net['period_start']} through {net['period_end']}; source units: USD thousands, except shares in thousands.",
-                      f"Pro forma net loss: {int(Decimal(net['value'])):,} USD; {net['source_path']}, saved-text line {net['source_line']}.",
-                      f"Depreciation and amortization: {int(Decimal(da['value'])):,} USD; {da['source_path']}, saved-text line {da['source_line']}.",
-                      f"Capital expenditures: {int(Decimal(capex['value'])):,} USD; {capex['source_path']}, saved-text line {capex['source_line']}; the owner-cash-flow subtraction uses its absolute value.",
-                      f"Pro forma diluted weighted-average shares: {int(Decimal(shares['value'])):,}; {shares['source_path']}, saved-text line {shares['source_line']}."])
+        net = inputs["net_income"]
+        shares = inputs["diluted_shares"]
+        if result.get("base_owner_cash_flow_usd_millions") is not None:
+            lines.extend(["", "Matched annual inputs", "",
+                          f"Accession: {net['accession']}; form: {net['form']}; period: {net['period_start']} through {net['period_end']}."])
+            if net.get("source_unit") and shares.get("source_unit"):
+                lines.append(f"Source units: {net['source_unit']}, except {shares['source_unit']}.")
+            for key in ("net_income", "depreciation_and_amortization", "property_additions", "diluted_shares"):
+                item = inputs[key]
+                numbers = item.get("source_lines") or ([item["source_line"]] if item.get("source_line") else [])
+                locators = ", ".join(f"saved-text line {n}" for n in numbers)
+                evidence = ", ".join(filter(None, (item.get("source_path"), locators)))
+                amount = f"{item['tag']}: {Decimal(item['value']):,} {item['unit']}"
+                lines.append(f"{amount}; {evidence}." if evidence else f"{amount}.")
     lines.extend(["", "Owner cash flow formula: after-tax earnings + depreciation and amortization − capital expenditures."])
     if result.get("base_owner_cash_flow_usd_millions") is not None and inputs.get("net_income"):
         lines.append(f"Owner cash flow arithmetic: {Decimal(inputs['net_income']['value'])/Decimal(1_000_000)} + {Decimal(inputs['depreciation_and_amortization']['value'])/Decimal(1_000_000)} − {abs(Decimal(inputs['property_additions']['value']))/Decimal(1_000_000)} = {result['base_owner_cash_flow_usd_millions']} USD millions.")
-    lines.extend([f"Owner cash flow: {f(result['base_owner_cash_flow_usd_millions'],3)} USD millions ({result['source_basis']}); period: {result['period'] or 'not known'}.", f"Diluted shares: {f(result['diluted_shares_millions'],3)} million.", "Valuation assumptions: low case haircut 20.0%, growth 0.0%, required return 12.0%; midpoint haircut 0.0%, growth 2.0%, required return 10.0%.", f"Low-case equity value: {f(result.get('low_equity_value_usd_millions'))} USD millions; low-case value per share: {f(result['low_value_per_share_usd'])} USD; midpoint: {f(result['mid_value_per_share_usd'])} USD.", f"Last eligible close: {f(result['last_eligible_close_usd'])} USD per share ({result.get('price_date','not known')}).", f"View: {result['view']}. Conviction: {result['conviction']}.", "", "Criterion scores (number, source tag, period, and arithmetic are shown; unavailable inputs receive zero under the supplied criteria):"])
+    lines.extend([f"Owner cash flow: {display_values['base_owner_cash_flow_usd_millions']} USD millions ({result['source_basis']}); period: {result['period'] or 'not known'}.", f"Diluted shares: {display_values['diluted_shares_millions']} million.", "Valuation assumptions: low case haircut 20.0%, growth 0.0%, required return 12.0%; midpoint haircut 0.0%, growth 2.0%, required return 10.0%.", f"Low-case equity value: {display_values['low_equity_value_usd_millions']} USD millions; low-case value per share: {display_values['low_value_per_share_usd']} USD; midpoint: {display_values['mid_value_per_share_usd']} USD.", f"Last eligible close: {display_values['last_eligible_close_usd']} USD per share ({result.get('price_date','not known')}).", f"View: {result['view']}. Conviction: {result['conviction']}.", "", "Criterion scores (number, source tag, period, and arithmetic are shown; unavailable inputs receive zero under the supplied criteria):"])
     for name,score in result.get("criterion_scores",{}).items():
         lines.append(f"- {name.replace('_',' ').title()}: {score['score']}/2; {score['basis']}; number: {score['number']}; filing tag: {score['filing_tag']}; period: {score['period']}; calculation: {score['calculation']}.")
     lines.extend(["", "What the next filing must show to change the view: comparable reported-after-spin after-tax earnings, depreciation and amortization, capital spending, and diluted shares for a complete matching period, plus any inherited debt or restrictions.", "", "Insight: "+insight, ""])
@@ -454,17 +518,29 @@ def main():
     p.add_argument("--form10-evidence",type=Path); p.add_argument("--form10-accession")
     p.add_argument("--distribution-date")
     p.add_argument("--offline",action="store_true",help="Use only saved close and persona evidence; make no API calls.")
+    p.add_argument("--filing-only",action="store_true",help="Calculate from filing and market data without a persona call.")
     a=p.parse_args()
     run_dir=a.run_dir.resolve(); result=assemble(run_dir,a.ticker,form10_evidence=a.form10_evidence,form10_accession=a.form10_accession,distribution_date=a.distribution_date)
     if a.offline:
         apply_saved_market_data(result,run_dir)
     else:
-        save_market_data(result,run_dir)
+        try:
+            save_market_data(result,run_dir)
+        except CloseReaderError:
+            result["market_data_status"] = "Market data request failed. No fresh closing price was used."
     calculate_liquidity(result,run_dir)
-    persona = offline_persona(result, run_dir) if a.offline else persona_call(result, run_dir)
+    if a.offline or a.filing_only:
+        persona = offline_persona(result, run_dir)
+    else:
+        try:
+            persona = persona_call(result, run_dir)
+        except (RuntimeError, ValueError):
+            result["persona_status"] = "The persona call failed. The worksheet uses the filing calculations."
+            persona = offline_persona(result, run_dir)
+        else:
+            (run_dir/"persona_model_call.json").write_text(json.dumps(persona,indent=2)+"\n")
+    result["display_values"] = worksheet_display(result)
     out=run_dir/"worksheet.json"; out.write_text(json.dumps(result,indent=2)+"\n")
-    if not a.offline:
-        (run_dir/"persona_model_call.json").write_text(json.dumps(persona,indent=2)+"\n")
     report=format_output(result,persona); path=run_dir/"worksheet.md"; path.write_text(report)
     supplemental=[a.form10_evidence] if a.form10_evidence else []
     validate_report(path, a.run_dir.resolve(), supplemental_paths=supplemental)

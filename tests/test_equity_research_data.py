@@ -146,6 +146,25 @@ def test_statement_header_combines_shared_month_and_day_with_year_columns():
     assert metrics.gaap_diluted_eps.prior == Decimal("0.10")
 
 
+def test_quarterly_revenue_excludes_a_guidance_midpoint_and_range():
+    guidance = """
+    First quarter business outlook
+    (In millions)
+    Total revenue | $ | 11,100 | +/- | $ | 500
+    """
+    actuals = """
+    Unaudited Consolidated Condensed Statements of Operations
+    Three Months Ended | Twelve Months Ended
+    (In millions, except per share amounts) | October 25, 2026 | October 26, 2025 | October 25, 2026 | October 26, 2025
+    Revenue | $ | 10,409 | $ | 6,800 | $ | 34,446 | $ | 28,368
+    GAAP diluted EPS | 3.40 | 2.38 | 12.62 | 8.66
+    """
+    assert parse_quarterly_release_metrics(guidance, allow_partial=True).revenue is None
+    metrics = parse_quarterly_release_metrics(guidance + actuals)
+    assert metrics.period_ends == (date(2026, 10, 25), date(2025, 10, 26))
+    assert (metrics.revenue.current, metrics.revenue.prior) == (Decimal(10409), Decimal(6800))
+
+
 def test_missing_quarter_cell_does_not_shift_later_period_values():
     release = """
     Consolidated Statements of Income

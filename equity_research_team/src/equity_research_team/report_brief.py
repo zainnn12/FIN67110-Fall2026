@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import json
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from urllib.parse import urlparse
 from xml.sax.saxutils import escape, quoteattr
@@ -68,7 +68,8 @@ def _money(value: Decimal, *, compact: bool = False) -> str:
 def _percent(value: Decimal) -> str:
     if 0 < value < Decimal("0.0001"):
         return "<0.0001%"
-    return f"{value:,.4f}".rstrip("0").rstrip(".") + "%"
+    rounded = value.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    return f"{rounded:,f}".rstrip("0").rstrip(".") + "%"
 
 
 def _filings(documents: list[dict]) -> list[dict]:
@@ -362,7 +363,7 @@ def render_pdf(brief: dict) -> bytes:
             if previous := valuation.get("previous"):
                 story.append(line(f"Previous filing at the same price and draws: {previous['probability_above_price']:.1%} above price.", "small"))
         else:
-            story.append(line("Valuation withheld. " + valuation["reason"]))
+            story.append(line("Evidence needed for a price comparison. " + valuation["reason"]))
         historical = decision.get("historical_base_rate")
         if historical:
             story.append(heading("CRSP historical base rate"))

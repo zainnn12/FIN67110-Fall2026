@@ -26,6 +26,7 @@ from equity_research_data import (  # noqa: E402
     calculate_metrics,
     format_quarterly_release_metrics,
 )
+from desk_decision import quarterly_deciding_evidence  # noqa: E402
 from research_roles import (  # noqa: E402
     ADVISOR_OUTPUT_SCHEMA,
     FINANCIAL_OUTPUT_SCHEMA,
@@ -232,8 +233,14 @@ def _expected_advisor_output() -> dict[str, Any]:
     return {
         "thesis": "One evidence-bound thesis",
         "recommendation": "Exactly Buy, Hold, or Sell",
-        "deciding_number": "Exactly one number from the analyst outputs",
-        "deciding_number_source": "The analyst-output source of that number",
+        "deciding_number": (
+            "If the checked quarterly income row is provided, copy its year-over-year growth "
+            "as a signed percentage rounded to one decimal. Otherwise use an explicitly cited analyst figure."
+        ),
+        "deciding_number_source": (
+            "Use the exact GAAP income measure label in the evidence. Give the current and prior amounts, the accession "
+            "and the exact saved line supplied in the checked evidence. Keep quarter and full-year periods distinct."
+        ),
         "rationale": "Why the one number decides the recommendation",
         "risks": "Material risks already present in the analyst outputs",
         "scenario_proposals": (
@@ -259,7 +266,10 @@ def _expected_manager_output() -> dict[str, Any]:
         "market_positioning_and_growth_outlook": "Positioning and outlook prose",
         "valuation_insights": "Valuation prose",
         "future_developments_and_strategic_recommendations": "Forward view prose",
-        "investment_recommendation": "Recommendation prose with one deciding number",
+        "investment_recommendation": (
+            "Start with separate Recommendation: Buy, Hold, or Sell and Deciding number: lines. "
+            "Keep the advisor's cited quarterly growth figure, filing accession and exact line."
+        ),
     }
 
 
@@ -599,6 +609,7 @@ class EquityResearchTeamFlow(Flow[TeamState]):
             "context": {
                 "research_analyst_output": self.state.research_output,
                 "financial_analyst_output": self.state.financial_output,
+                "checked_quarterly_income": quarterly_deciding_evidence(self._run_dir()),
                 "earnings_release_first_paragraph": release_first_paragraph(
                     self.desk.ensure_release_text()
                 ),

@@ -176,6 +176,29 @@ def test_purdue_retries_only_the_role_when_structured_reply_is_unusable(monkeypa
     assert retry["messages"][0]["content"].endswith("Return only JSON.")
 
 
+def test_purdue_retries_a_length_limited_financial_report_with_more_output_room(monkeypatch):
+    incomplete = purdue_response('{"analysis":')
+    incomplete.json.return_value["choices"][0]["finish_reason"] = "length"
+    post = Mock(side_effect=[incomplete, purdue_response('{"analysis": "supported"}')])
+    monkeypatch.setattr("requests.post", post)
+    result = PurdueRoleClient("test-purdue-key").call(
+        role="Financial Analyst", instructions="Use the filing.", request=REQUEST,
+        schema_name="financial_analyst_output", output_schema=SCHEMA,
+    )
+    assert result == {"analysis": "supported"}
+    first, retry = [call.kwargs["json"] for call in post.call_args_list]
+    assert (first["max_tokens"], retry["max_tokens"]) == (6_000, 10_000)
+    assert first["messages"][1] == retry["messages"][1]
+    assert first["response_format"] == retry["response_format"]
+
+
+def test_purdue_retries_completed_reply_without_structured_content(monkeypatch):
+    post = Mock(side_effect=[purdue_response(None), purdue_response('{"analysis": "supported"}')])
+    monkeypatch.setattr("requests.post", post)
+    assert call_verifier(PurdueRoleClient("test-purdue-key")) == {"analysis": "supported"}
+    assert post.call_count == 2
+
+
 def test_purdue_stops_after_one_structured_retry_and_keeps_reply_private(monkeypatch, capsys):
     post = Mock(return_value=purdue_response('private extra text {"analysis": "supported"}'))
     monkeypatch.setattr("requests.post", post)

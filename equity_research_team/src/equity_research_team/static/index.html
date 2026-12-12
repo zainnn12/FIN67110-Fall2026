@@ -592,7 +592,7 @@
         node('li', `${check.label} · ${check.detail}`)));
       document.querySelector('#report-verification').hidden = !brief.verification;
       document.querySelector('#verification-totals').textContent = brief.verification
-        ? ['correct', 'wrong', 'unsupported'].map((mark) => `${brief.verification[mark] ?? 0} ${mark}`).join(' · ') : '';
+        ? 'Draft claims: ' + ['correct', 'wrong', 'unsupported'].map((mark) => `${brief.verification[mark] ?? 0} ${mark}`).join(' · ') : '';
       document.querySelector('#claim-details').hidden = !brief.claims.length;
       document.querySelector('#claim-rows').replaceChildren(...brief.claims.map((claim) => {
         const row = node('tr');
@@ -705,7 +705,7 @@
         renderValuation();
       } else {
         valuationChart.replaceChildren();
-        valuationResult.textContent = shownValuation ? `Valuation withheld · ${shownValuation.reason}` : '';
+        valuationResult.textContent = shownValuation ? `Evidence needed for a price comparison · ${shownValuation.reason}` : '';
       }
 
       const historical = decision.historical_base_rate;

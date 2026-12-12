@@ -1,7 +1,9 @@
 import json
 
 from crsp_spinoff_base_rate import calculate_base_rate
-from desk_decision import probabilistic_valuation, recommendation_check, without_advisor_report
+from desk_decision import (probabilistic_valuation, quarterly_deciding_evidence,
+                           recommendation_check, without_advisor_report)
+from equity_research_data import Filing, apply_primary_filing_scope, extract_annual_valuation_facts
 
 
 ACCESSION = "0000027419-26-000053"
@@ -44,6 +46,41 @@ def test_recommendation_gate_checks_source_lines_and_periods(tmp_path):
     assert "Overview" in without_advisor_report(draft(6))
 
 
+def test_advisor_uses_checked_consolidated_release_row_when_draft_loses_citation(tmp_path):
+    (tmp_path / "nodes").mkdir()
+    advisor = tmp_path / "nodes" / "04_investment_advisor_output.json"
+    write_json(tmp_path / "manifest.json", {"documents": [
+        {"label": "8-K", "accession_number": ACCESSION, "text_file": "index.txt"},
+        {"label": "8-K_EX-99.1", "accession_number": ACCESSION, "text_file": "release.txt"},
+    ]})
+    write_json(tmp_path / "quarterly_release_evidence.json", {
+        "release_accession": ACCESSION, "resolved": {"period_ends": ["2026-10-03", "2025-09-27"]},
+    })
+    (tmp_path / "release.txt").write_text(
+        "Segment information\n"
+        "Three Months Ended | Nine Months Ended\n"
+        "(in millions) | October 3, 2026 | September 27, 2025 | October 3, 2026 | September 27, 2025\n"
+        "Operating income | 10 | 2 | 15 | 12\n"
+        "Condensed consolidated statements of earnings\n"
+        "Three Months Ended | Nine Months Ended\n"
+        "(in millions) | October 3, 2026 | September 27, 2025 | October 3, 2026 | September 27, 2025\n"
+        "Income from operations | 31.4 | 21.6 | 73.5 | 63.5\n"
+    )
+    report = "## Investment Recommendation\nThe draft's prose lost the evidence line."
+    assert quarterly_deciding_evidence(tmp_path)["line"] == 8
+    source = f"Operating income $31.4M vs $21.6M, exhibit accession {ACCESSION}, lines 66–67"
+    write_json(advisor, {"recommendation": "Hold", "deciding_number": "45.4%", "deciding_number_source": source})
+    checked = recommendation_check(tmp_path, report)
+    assert checked["recommendation"] == "Hold"
+    assert checked["line_start"] == checked["line_end"] == 8
+    for number, citation in (("45.5%", source), ("45.4%", "Non-GAAP " + source),
+                             ("45.4%", source.replace("31.4", "73.5"))):
+        write_json(advisor, {"recommendation": "Hold", "deciding_number": number, "deciding_number_source": citation})
+        refused = recommendation_check(tmp_path, report)
+        assert refused["status"] == "withheld"
+        assert refused["quarterly_deciding_evidence"]["line"] == 8
+
+
 def annual_facts(income=600, fiscal_year=2026):
     accession = f"0000320193-{fiscal_year % 100:02}-000026"
     measures = {
@@ -78,6 +115,42 @@ def test_valuation_holds_price_and_draws_constant_for_comparable_filings(tmp_pat
         assert len(distribution["values"]) == result["assumptions"]["draws"]
         assert distribution["above_price"] == sum(value > 75 for value in distribution["values"])
     assert result["current"]["probability_above_price"] > result["previous"]["probability_above_price"]
+
+
+def test_valuation_uses_a_separate_annual_basis_when_report_uses_a_quarter(tmp_path):
+    filing = Filing("0001628280-25-056742", "10-K", "2025-12-12", "2025-10-26", "amat.htm", "", "")
+    fact = {"start": "2024-10-28", "end": filing.report_date,
+            "form": filing.form, "accn": filing.accession_number, "fp": "FY"}
+    concepts = {
+        tag: {"units": {unit: [{**fact, "val": value}]}}
+        for tag, unit, value in (
+            ("NetIncomeLoss", "USD", 6998),
+            ("DepreciationAndAmortization", "USD", 435),
+            ("PaymentsToAcquirePropertyPlantAndEquipment", "USD", 1420),
+            ("WeightedAverageNumberOfDilutedSharesOutstanding", "shares", 803),
+        )
+    }
+    concepts["DepreciationDepletionAndAmortization"] = {"units": {"USD": [
+        {**fact, "accn": "0001628280-26-000001", "val": 999}
+    ]}}
+    scoped = apply_primary_filing_scope(annual_facts(), "10-Q")
+    assert scoped["facts"]["net_income"]["current"] is None
+    scoped["annual_valuation_facts"] = extract_annual_valuation_facts(
+        {"facts": {"us-gaap": concepts}}, filing
+    )
+    price = {"last_eligible_close_usd": "321.60", "price_date": "2026-12-04"}
+    available = probabilistic_valuation("AMAT", price, scoped, spinoff=False, run_dir=tmp_path)
+    assert available["status"] == "available"
+    assert available["basis"]["accession"] == filing.accession_number
+    assert available["basis"]["cash_flow"] == "6013"
+    assert available["basis"]["inputs"]["depreciation_and_amortization"]["tag"] == "DepreciationAndAmortization"
+
+    del concepts["DepreciationAndAmortization"]
+    scoped["annual_valuation_facts"] = extract_annual_valuation_facts(
+        {"facts": {"us-gaap": concepts}}, filing
+    )
+    withheld = probabilistic_valuation("AMAT", price, scoped, spinoff=False, run_dir=tmp_path)
+    assert withheld["status"] == "withheld"
 
 
 def test_valuation_withholds_negative_or_mismatched_annual_cash_flow(tmp_path):
@@ -118,3 +191,30 @@ def test_crsp_counts_mature_windows_and_retains_delisted_companies(tmp_path):
     assert result["outcomes"][1]["total_return"] == "-1"
     events[1]["delisting_return_included"] = False
     assert calculate_base_rate(cohort, stocks, market)["missing"] == 1
+
+
+def test_net_income_can_support_a_decision_when_operating_income_is_absent(tmp_path):
+    (tmp_path / "nodes").mkdir()
+    write_json(tmp_path / "manifest.json", {"documents": [
+        {"label": "8-K_EX-99.1", "accession_number": ACCESSION, "text_file": "release.txt"},
+    ]})
+    write_json(tmp_path / "quarterly_release_evidence.json", {
+        "release_accession": ACCESSION, "resolved": {"period_ends": ["2026-09-26", "2025-09-27"]},
+    })
+    (tmp_path / "release.txt").write_text(
+        "Consolidated Statements of Operations (Unaudited)\n"
+        "Three Months Ended | Nine Months Ended\n"
+        "(in millions) | September 26, 2026 | September 27, 2025 | September 26, 2026 | September 27, 2025\n"
+        "Net income | 737 | 654 | 1,635 | 2,292\n"
+        "Net income attributable to noncontrolling interests | 11 | 10 | 29 | 27\n"
+        "Net income attributable to Aerospace | 726 | 644 | 1,606 | 2,265\n"
+    )
+    evidence = quarterly_deciding_evidence(tmp_path)
+    assert (evidence["measure"], evidence["current"], evidence["prior"]) == ("attributable_net_income", "726", "644")
+    advisor = tmp_path / "nodes" / "04_investment_advisor_output.json"
+    write_json(advisor, {"recommendation": "Hold", "deciding_number": "12.7%",
+                        "deciding_number_source": f"GAAP net income attributable to Aerospace, 726 versus 644 USD millions, accession {ACCESSION}, line 6"})
+    assert recommendation_check(tmp_path, "")["recommendation"] == "Hold"
+    write_json(advisor, {"recommendation": "Hold", "deciding_number": "12.7%",
+                        "deciding_number_source": f"GAAP operating income, 726 versus 644 USD millions, accession {ACCESSION}, line 6"})
+    assert recommendation_check(tmp_path, "")["status"] == "withheld"

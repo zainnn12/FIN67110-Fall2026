@@ -120,7 +120,7 @@ def test_worksheet_preserves_exact_liquidity_and_passes_with_rounded_display(tmp
 
     assert Decimal(result["median_daily_dollar_volume_usd"]) == Decimal("1005.505")
     assert result["liquidity_display"]["median_usd"] == "1,005.51"
-    assert "1,005.51 median daily dollar volume = 994.5%" in report.read_text()
+    assert "1,005.51 median daily dollar volume = 994.5251%" in report.read_text()
     assert validate_report(report, tmp_path)
 
 

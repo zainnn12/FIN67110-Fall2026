@@ -49,6 +49,10 @@ class InvalidRoleOutput(RoleWorkflowError):
     """A completed role reply cannot be used as structured output."""
 
 
+class PurdueOutputLimit(InvalidRoleOutput):
+    """Purdue stopped generation at its output token limit."""
+
+
 class PurdueRequestTimeout(RoleWorkflowError):
     """The Purdue model request exceeded the client's wait time."""
 
@@ -459,8 +463,8 @@ class PurdueRoleClient:
         except PurdueRequestTimeout:
             print(f"{role} timed out waiting for Purdue GenAI. Retrying this model call once.")
             retry_body = body
-        except InvalidRoleOutput:
-            print(f"{role} received an unusable structured reply. Retrying once.")
+        except InvalidRoleOutput as exc:
+            print(f"{exc} Retrying this role once.")
             retry_body = {
                 **body,
                 "messages": [
@@ -474,6 +478,8 @@ class PurdueRoleClient:
                     body["messages"][1],
                 ],
             }
+            if isinstance(exc, PurdueOutputLimit) and "max_tokens" in body:
+                retry_body["max_tokens"] = max(body["max_tokens"], 10_000)
         try:
             return self._structured_reply(role, schema_name, retry_body, output_schema)
         except PurdueRequestTimeout:
@@ -536,12 +542,16 @@ class PurdueRoleClient:
             raise RoleWorkflowError(f"{role} received an empty Purdue GenAI response. Wait and retry.")
         try:
             choice = payload["choices"][0]
-            finished = choice["finish_reason"] == "stop"
+            finish_reason = choice["finish_reason"]
             content = choice["message"]["content"]
         except (IndexError, KeyError, TypeError):
-            raise RoleWorkflowError(f"{role} received no usable Purdue GenAI output for {schema_name}.") from None
-        if not finished or not isinstance(content, str):
-            raise RoleWorkflowError(f"{role} Purdue GenAI response did not complete {schema_name}.")
+            raise InvalidRoleOutput(f"{role} received no usable Purdue GenAI output for {schema_name}.") from None
+        if finish_reason == "length":
+            raise PurdueOutputLimit(f"{role} reached the Purdue GenAI output limit for {schema_name}.")
+        if finish_reason == "content_filter":
+            raise RoleWorkflowError(f"{role} Purdue GenAI filtered the response for {schema_name}.")
+        if finish_reason != "stop" or not isinstance(content, str) or not content.strip():
+            raise InvalidRoleOutput(f"{role} Purdue GenAI response did not complete {schema_name}.")
         fenced = re.fullmatch(r"\s*```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```\s*", content, re.I)
         result = _parse_role_output(role, fenced.group(1) if fenced else content)
         if any(field not in result for field in output_schema.get("required", ())):

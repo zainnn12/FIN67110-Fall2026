@@ -112,3 +112,76 @@ def test_failed_part_preserves_run_folder_and_exact_error(tmp_path,capsys):
     assert record["return_code"]==7
     assert record["stderr"].strip()=="ERROR: seeded failure"
     assert f"Run folder: {tmp_path}" in capsys.readouterr().out
+
+
+def test_midera_reviewed_form10_drives_price_hurdle_and_chart(tmp_path):
+    from desk_decision import probabilistic_valuation
+    from worksheet import assemble
+
+    registry = one_desk.registry_row("MFP", one_desk.DEFAULT_REGISTRY)
+    evidence, accession = saved_form10_evidence("MFP", registry)
+    assert accession == "0001193125-26-241891" and evidence.is_file()
+    (tmp_path / "facts.json").write_text("{}")
+    (tmp_path / "worksheet_closes.json").write_text(json.dumps({
+        "closes": [{"date": "2026-12-04", "close": "48.43"}],
+    }))
+    worksheet = assemble(tmp_path, "MFP", form10_evidence=evidence, form10_accession=accession)
+    worksheet["price_date"] = "2026-12-04"
+    assert worksheet["base_owner_cash_flow_usd_millions"] == "16.053"
+    assert worksheet["diluted_shares_millions"] == "45.215"
+    assert worksheet["period"] == "2024-12-29 to 2026-01-03"
+    valuation = probabilistic_valuation("MFP", worksheet, {}, spinoff=True, run_dir=tmp_path)
+    assert valuation["status"] == "available"
+    assert valuation["current"]["median"] == 4.31
+    assert valuation["current"]["above_price"] == 0
+
+
+def test_analyst_outage_after_sec_collection_keeps_filing_report(tmp_path, monkeypatch):
+    def fail_after_filings(name, command, folder, **kwargs):
+        if name == "agent_team":
+            team = folder / "agent" / "saved-filings"
+            team.mkdir(parents=True)
+            (team / "manifest.json").write_text('{"company":{"ticker":"TST"},"documents":[]}')
+            (team / "facts.json").write_text("{}")
+            (team / "quarterly_release_evidence.json").write_text("{}")
+            raise DeskRunError("Provider unavailable")
+        assert name == "worksheet"
+        assert "--filing-only" in command
+        worksheet = Path(command[2]) / "worksheet.md"
+        worksheet.write_text("Filing-only worksheet.\n")
+        return f"Worksheet: {worksheet}\n"
+
+    monkeypatch.setattr(one_desk, "run_command", fail_after_filings)
+    final = run_desk("TST", run_root=tmp_path)
+    assert "The analyst team did not finish" in final.read_text()
+    assert "Verified team report" not in final.read_text()
+    assert replay(final.parent)
+
+
+def test_hona_annual_worksheet_uses_decimal_shares_and_both_depreciation_rows(tmp_path):
+    from desk_decision import probabilistic_valuation
+    from worksheet import assemble, format_output, worksheet_display
+
+    registry = one_desk.registry_row("HONA", one_desk.DEFAULT_REGISTRY)
+    source, accession = saved_form10_evidence("HONA", registry)
+    assert accession == "0001628280-26-041399" and source.is_file()
+    (tmp_path / "facts.json").write_text("{}")
+    (tmp_path / "worksheet_closes.json").write_text(json.dumps({
+        "closes": [{"date": "2026-12-04", "close": "164.92"}],
+    }))
+    result = assemble(tmp_path, "HONA", form10_evidence=source, form10_accession=accession)
+    result["price_date"] = "2026-12-04"
+    assert result["base_owner_cash_flow_usd_millions"] == "1688"
+    assert result["diluted_shares_millions"] == "316.8"
+    assert result["inputs"]["depreciation_and_amortization"]["source_lines"] == [3422, 3423]
+    assert result["inputs"]["depreciation_and_amortization"]["value"] == "412000000"
+    assert result["period"] == "2025-01-01 to 2025-12-31"
+    result["display_values"] = worksheet_display(result)
+    worksheet = tmp_path / "worksheet.md"
+    worksheet.write_text(format_output(result, {}))
+    (tmp_path / "worksheet.json").write_text(json.dumps(result))
+    from spinoff_worksheet_hook import validate_report
+    assert validate_report(worksheet, tmp_path, supplemental_paths=[source])
+    valuation = probabilistic_valuation("HONA", result, {}, spinoff=True, run_dir=tmp_path)
+    assert valuation["status"] == "available"
+    assert valuation["current"]["above_price"] == 0

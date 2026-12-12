@@ -49,6 +49,16 @@ def find_team_run(stdout:str) -> Path:
     if not (path/"verified_report.md").is_file(): raise DeskRunError("Agent team run has no mandatory verified report.")
     return path
 
+def saved_filing_team(run_dir: Path, ticker: str) -> Path | None:
+    """Recover just the SEC evidence when a later analyst stage fails."""
+    teams = [
+        team for team in (run_dir / "agent").glob("*")
+        if read_json(team / "manifest.json", {}).get("company", {}).get("ticker") == ticker
+        and (team / "facts.json").is_file() and (team / "quarterly_release_evidence.json").is_file()
+    ]
+    return teams[0] if len(teams) == 1 else None
+
+
 def registry_row(ticker:str,registry_path:Path|None):
     if registry_path is None or not registry_path.is_file(): return None
     ticker = str(ticker or "")
@@ -238,6 +248,7 @@ def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None,
         spinoff_date=distribution.get("value")
         if spinoff_date:
             team_command.extend(["--spinoff-date",str(spinoff_date)])
+    filing_only = False
     if saved_team:
         saved_team = saved_team.resolve()
         worksheet_data = read_json(saved_team / "worksheet.json", {})
@@ -250,20 +261,35 @@ def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None,
         shutil.copytree(saved_team, team_dir)
         save_json(run_dir / "saved_team_source.json", {"path": str(saved_team), "mode": "saved evidence"})
     else:
-        team_out=run_command("agent_team",team_command,run_dir,cwd=TEAM_PROJECT,env=env)
-        team_dir=find_team_run(team_out)
+        try:
+            team_out=run_command("agent_team",team_command,run_dir,cwd=TEAM_PROJECT,env=env)
+            team_dir=find_team_run(team_out)
+        except DeskRunError:
+            team_dir = saved_filing_team(run_dir, selected)
+            if team_dir is None:
+                raise
+            filing_only = True
+            save_json(run_dir / "filing_only.json", {
+                "status": "filing only",
+                "reason": "The analyst team did not finish. The report uses the saved SEC evidence.",
+            })
+            print("Continuing with a filing-only report.")
     worksheet_command=[sys.executable,str(WORKSHEET),str(team_dir),selected]
+    if filing_only:
+        worksheet_command.append("--filing-only")
     form10_evidence,form10_accession=saved_form10_evidence(selected,record)
     if spinoff_date:
         worksheet_command.extend(["--distribution-date", str(spinoff_date)])
     if form10_evidence:
         worksheet_command.extend(["--form10-evidence",str(form10_evidence),"--form10-accession",str(form10_accession)])
-    if saved_team:
+    if saved_team and not form10_evidence:
         from worksheet import apply_saved_market_data
         apply_saved_market_data(worksheet_data, team_dir)
         save_json(team_dir / "worksheet.json", worksheet_data)
         worksheet_path = team_dir / "worksheet.md"
     else:
+        if saved_team:
+            worksheet_command.append("--offline")
         worksheet_out=run_command("worksheet",worksheet_command,run_dir,env=env)
         match=re.search(r"(?m)^Worksheet: (.+)$",worksheet_out)
         if not match: raise DeskRunError("Worksheet completed without printing its saved path.")
@@ -310,7 +336,7 @@ def replay(run_dir:Path) -> bool:
     passed=hashlib.sha256(expected).digest()==hashlib.sha256(actual).digest()
     report={"status":"PASS" if passed else "FAIL","network_calls":0,"networking":"disabled by file-only implementation","model_calls":0,"modeling":"disabled by file-only implementation","byte_identical":passed,"sha256_saved":hashlib.sha256(expected).hexdigest(),"sha256_replay":hashlib.sha256(actual).hexdigest()}
     (target.parent/"replay_proof.json").write_text(json.dumps(report,indent=2)+"\n")
-    for name in ("decision_tracker.json", "screen_next_checks.json", "factor_check_v2.json", "hypothetical_scenario.json", "decision_analysis.json"):
+    for name in ("decision_tracker.json", "screen_next_checks.json", "factor_check_v2.json", "hypothetical_scenario.json", "decision_analysis.json", "filing_only.json"):
         source = run_dir / name
         if source.is_file():
             shutil.copyfile(source, target.parent / name)

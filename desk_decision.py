@@ -12,19 +12,38 @@ from random import Random
 
 from crsp_spinoff_base_rate import BENCHMARK, OUTPUT as CRSP_BASE_RATE_FILE, unavailable_base_rate
 from equity_research_data import (
-    _release_metric_pair, _release_quarter_headers, _release_row_label,
+    RELEASE_INCOME_STATEMENT_RE, VALUATION_FACT_KEYS, _release_metric_pair,
+    _release_quarter_headers, _release_row_label,
 )
 
 
 WORKSPACE = Path(__file__).resolve().parent
 ASSUMPTIONS_FILE = WORKSPACE / "skills/spinoff-worksheet/probabilistic_assumptions.json"
-CASH_FLOW_FIELDS = ("net_income", "depreciation_and_amortization", "property_additions", "diluted_shares")
+CASH_FLOW_FIELDS = VALUATION_FACT_KEYS
 ADVISOR_HEADING = re.compile(r"(?im)^#{1,6}\s+(?:\d+\.\s*)?Investment Recommendation\s*$")
 ACCESSION = re.compile(r"\b\d{10}-\d{2}-\d{6}\b")
 CITATION_LINES = re.compile(
     r"\b(?:L\s*|lines?\s+)(\d+)(?:\s*(?:-|to)\s*(?:L\s*)?(\d+))?\b", re.I
 )
-OPERATING_INCOME = re.compile(r"^(?:GAAP\s+)?Operating income(?:\s*\([a-z0-9]+\))*$", re.I)
+INCOME_MEASURES = {
+    "operating_income": (
+        "GAAP operating income", re.compile(r"^(?:GAAP\s+)?(?:Operating income|Income from operations)(?:\s*\([a-z0-9]+\))*$", re.I),
+        re.compile(r"\b(?:operating[- ]income|income from operations)\b", re.I),
+    ),
+    "attributable_net_income": (
+        "GAAP net income attributable to the company",
+        re.compile(r"^Net (?:income|earnings) attributable to (?!noncontrolling|minority)[^|]+$", re.I),
+        re.compile(r"\bnet (?:income|earnings) attributable to (?!noncontrolling|minority)", re.I),
+    ),
+    "net_income": (
+        "GAAP net income", re.compile(r"^(?:GAAP\s+)?Net (?:income|earnings)$", re.I),
+        re.compile(r"\bnet (?:income|earnings)\b(?!\s+attributable)", re.I),
+    ),
+}
+ADVISOR_VIEWS = {"Buy", "Hold", "Sell"}
+INCOMPATIBLE_OPERATING_MEASURE = re.compile(
+    r"\b(?:adjusted|non[- ]GAAP|(?:nine|twelve) months?|year.to.date|YTD|operating margin|full.year|fiscal year)\b", re.I
+)
 
 
 def read_record(path: Path) -> dict:
@@ -64,12 +83,25 @@ def _advisor_lines(report: str) -> tuple[str, str]:
     return fields.get("recommendation", ""), fields.get("deciding number", "")
 
 
-def _quarterly_income_rows(lines: list[str], expected_periods: list[str]) -> list[dict]:
+def _quarterly_income_rows(
+    lines: list[str], expected_periods: list[str], *, consolidated_only: bool = False,
+    measure: str = "operating_income",
+) -> list[dict]:
+    label, row_label, _ = INCOME_MEASURES[measure]
     headers = _release_quarter_headers(lines)
     rows = []
     for index, line in enumerate(lines):
-        if not OPERATING_INCOME.fullmatch(_release_row_label(line)):
+        if not row_label.fullmatch(_release_row_label(line)):
             continue
+        if consolidated_only:
+            headings = lines[max(0, index - 25):index]
+            statement = next((i for i in range(len(headings) - 1, -1, -1)
+                              if RELEASE_INCOME_STATEMENT_RE.search(headings[i])), None)
+            if statement is None or any(
+                re.search(r"\b(?:reconciliation|segment information)\b", heading, re.I)
+                for heading in headings[statement + 1:] if "|" not in heading
+            ):
+                continue
         pair = _release_metric_pair(lines, index, headers, monetary_total=True)
         if not pair or not pair.period_ends or not pair.unit or pair.prior <= 0:
             continue
@@ -80,24 +112,89 @@ def _quarterly_income_rows(lines: list[str], expected_periods: list[str]) -> lis
         rows.append({
             "line": index + 1, "quote": line, "periods": periods, "unit": f"USD {pair.unit}s",
             "current": str(pair.current), "prior": str(pair.prior), "growth_percent": str(growth),
+            "measure": measure, "measure_label": label,
         })
     return rows
 
 
+def quarterly_deciding_evidence(team_dir: Path) -> dict:
+    """Prefer GAAP operating income, then net income, for the same release quarters."""
+    evidence = read_record(team_dir / "quarterly_release_evidence.json")
+    periods = (evidence.get("resolved") or {}).get("period_ends") or []
+    if len(periods) != 2:
+        return {}
+    documents = read_record(team_dir / "manifest.json").get("documents", [])
+    candidates: dict[str, list[dict]] = {measure: [] for measure in INCOME_MEASURES}
+    for document in documents:
+        if not isinstance(document, dict):
+            continue
+        label = str(document.get("label") or "")
+        accession = str(document.get("accession_number") or "")
+        if not label.startswith("8-K_EX-") or not ACCESSION.fullmatch(accession) or accession != evidence.get("release_accession"):
+            continue
+        path = (team_dir / str(document.get("text_file") or "")).resolve()
+        if path.parent != team_dir.resolve() or not path.is_file():
+            continue
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        for measure, matches in candidates.items():
+            rows = _quarterly_income_rows(lines, periods, consolidated_only=True, measure=measure)
+            matches.extend({**row, "accession": accession, "source_url": document.get("source_url", "")} for row in rows)
+    return next((rows[0] for rows in candidates.values() if len(rows) == 1), {})
+
+
+def _cited_income_measure(source: str) -> str | None:
+    matches = [key for key, (_, _, phrase) in INCOME_MEASURES.items() if phrase.search(source)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _check_advisor_record(team_dir: Path, evidence: dict) -> dict:
+    """Check the saved advisor's figure and amounts, then cite the actual row."""
+    if not evidence:
+        return {}
+    output = read_record(team_dir / "nodes" / "04_investment_advisor_output.json")
+    view = output.get("recommendation")
+    source = str(output.get("deciding_number_source", "")).translate(str.maketrans("‑–—−", "----"))
+    claim = decimal_value(str(output.get("deciding_number", "")).strip().removesuffix("%").strip())
+    if (not isinstance(view, str) or view not in ADVISOR_VIEWS
+            or claim is None or claim.as_tuple().exponent < -8
+            or evidence["accession"] not in source
+            or _cited_income_measure(source) != evidence["measure"]
+            or INCOMPATIBLE_OPERATING_MEASURE.search(source)):
+        return {}
+    amounts = {
+        decimal_value(value.replace(",", ""))
+        for value in re.findall(r"(?<![\w.-])-?\d[\d,]*(?:\.\d+)?", source)
+    }
+    growth = Decimal(evidence["growth_percent"])
+    if (not {Decimal(evidence["current"]), Decimal(evidence["prior"])} <= amounts
+            or growth.quantize(Decimal(1).scaleb(claim.as_tuple().exponent), rounding=ROUND_HALF_UP) != claim):
+        return {}
+    return {
+        "status": "deciding number supported", "recommendation": view,
+        "reason": "The saved advisor's two quarterly amounts and growth rate agree with the consolidated GAAP earnings-release row.",
+        "accession": evidence["accession"], "claimed_percent": str(claim),
+        "line_start": evidence["line"], "line_end": evidence["line"], "evidence": evidence,
+    }
+
+
 def recommendation_check(team_dir: Path, report: str) -> dict:
     recommendation, deciding = _advisor_lines(report)
-    result = {"status": "withheld"}
+    release_row = quarterly_deciding_evidence(team_dir)
+    result = {"status": "withheld", "quarterly_deciding_evidence": release_row}
 
     def withheld(reason: str) -> dict:
+        checked = _check_advisor_record(team_dir, release_row)
+        if checked and (recommendation not in ADVISOR_VIEWS or recommendation == checked["recommendation"]):
+            return checked
         return {**result, "reason": reason}
 
-    if not recommendation or not deciding:
-        return withheld("The saved research does not contain both a recommendation and a deciding number.")
+    if recommendation not in ADVISOR_VIEWS or not deciding:
+        return withheld("The advisor did not provide a reproducible Buy, Hold, or Sell view with a matching quarterly deciding figure.")
     source = deciding.translate(str.maketrans("‑–—−", "----"))
-    if not (re.search(r"\boperating[- ]income\b", source, re.I)
-            and re.search(r"\b(?:growth|YoY|year over year)\b", source, re.I)
-            and not re.search(r"\b(?:adjusted|non[- ]GAAP|nine months?|year.to.date|YTD)\b", source, re.I)):
-        return withheld("The current check supports year-over-year quarterly GAAP operating-income growth.")
+    measure = _cited_income_measure(source)
+    if (measure is None or not re.search(r"\b(?:growth|YoY|year over year)\b", source, re.I)
+            or INCOMPATIBLE_OPERATING_MEASURE.search(source)):
+        return withheld("The deciding figure needs year-over-year growth in reported quarterly GAAP operating income or net income.")
     number = re.match(r"^([+-]?\d+(?:\.\d+)?)\s*%?", source)
     claim = decimal_value(number[1]) if number else None
     accession = ACCESSION.search(source)
@@ -109,10 +206,11 @@ def recommendation_check(team_dir: Path, report: str) -> dict:
     manifest = read_record(team_dir / "manifest.json")
     documents = [
         doc for doc in manifest.get("documents", [])
-        if isinstance(doc, dict) and doc.get("label") in {"10-Q", "10-K"} and doc.get("accession_number") == accession[0]
+        if isinstance(doc, dict) and doc.get("accession_number") == accession[0]
+        and (doc.get("label") in {"10-Q", "10-K"} or str(doc.get("label", "")).startswith("8-K_EX-"))
     ]
     if len(documents) != 1:
-        return withheld("The citation does not identify one saved Form 10-Q or 10-K.")
+        return withheld("The citation does not identify one saved periodic filing or earnings-release exhibit.")
     path = (team_dir / str(documents[0].get("text_file", ""))).resolve()
     if path.parent != team_dir.resolve() or not path.is_file():
         return withheld("The cited filing text is missing from the saved run.")
@@ -123,7 +221,9 @@ def recommendation_check(team_dir: Path, report: str) -> dict:
     expected = quarterly.get("period_ends") or []
     if len(expected) != 2:
         return withheld("The run has no independently identified pair of reporting quarters.")
-    rows = _quarterly_income_rows(lines, expected)
+    rows = _quarterly_income_rows(
+        lines, expected, consolidated_only=str(documents[0].get("label", "")).startswith("8-K_EX-"), measure=measure,
+    )
     precision = Decimal(1).scaleb(claim.as_tuple().exponent)
     cited = [row for row in rows if start <= row["line"] <= end]
     matching = [
@@ -137,8 +237,8 @@ def recommendation_check(team_dir: Path, report: str) -> dict:
     if len(matching) == 1:
         result["possible_source"] = matching[0]
     if cited:
-        return withheld("The cited quarterly operating-income row does not reproduce the deciding number.")
-    return withheld("The cited lines do not contain a GAAP operating-income row for the matching quarters.")
+        return withheld("The cited quarterly income row does not reproduce the deciding number.")
+    return withheld("The cited lines do not contain the stated GAAP income measure for the matching quarters.")
 
 
 def _annual_inputs(facts: dict) -> dict:
@@ -290,7 +390,14 @@ def historical_base_rate(run_dir: Path) -> dict:
 def decision_analysis(run_dir: Path, team_dir: Path, ticker: str, *, spinoff: bool) -> dict:
     """Derive the decision evidence and valuation from saved inputs only."""
     report = team_dir / "equity_research_report.md"
-    evidence = recommendation_check(team_dir, report.read_text(encoding="utf-8") if report.is_file() else "")
+    if (run_dir / "filing_only.json").is_file():
+        evidence = {
+            "status": "withheld",
+            "reason": "The analyst team did not finish, so there is no advisor view to check.",
+            "quarterly_deciding_evidence": quarterly_deciding_evidence(team_dir),
+        }
+    else:
+        evidence = recommendation_check(team_dir, report.read_text(encoding="utf-8") if report.is_file() else "")
     analysis = {
         "recommendation": evidence,
         "valuation": probabilistic_valuation(
@@ -299,7 +406,6 @@ def decision_analysis(run_dir: Path, team_dir: Path, ticker: str, *, spinoff: bo
         ),
         "historical_base_rate": historical_base_rate(run_dir) if spinoff else {},
     }
-
     if not (run_dir / "filing_only.json").is_file():
         proposals = read_record(team_dir / "nodes" / "04_investment_advisor_output.json").get("scenario_proposals")
         if proposals:
@@ -315,7 +421,7 @@ def client_recommendation(review: dict) -> str:
         return ""
     rating = review.get("recommendation")
     evidence = review.get("evidence") or {}
-    if review.get("status") != "deciding number supported" or rating not in {"Buy", "Hold", "Sell"} or not evidence:
+    if review.get("status") != "deciding number supported" or rating not in ADVISOR_VIEWS or not evidence:
         return f"## Client recommendation\n\n**Under review**\n\n{review['reason']}\n"
     current, prior = (Decimal(evidence[key]) for key in ("current", "prior"))
     this_quarter, prior_quarter = evidence["periods"]
