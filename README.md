@@ -27,7 +27,7 @@ Purdue defaults to `gpt-oss:120b`. Set `GENAI_MODEL` to select another vLLM mode
 
 The desk also supports OpenAI with `AI_PROVIDER=openai` and `API_KEY`, or Google's Gemini API with `AI_PROVIDER=gemini` and `GEMINI_API_KEY`. Gemini defaults to `gemini-3.1-flash-lite` and supports a `GEMINI_MODEL` override. OpenAI is the default when `AI_PROVIDER` is absent.
 
-Run `python3 check_env.py` to check configuration. The selected provider runs the analyst roles, Verifier, and investor persona. The live-run log shows the provider and model.
+The selected provider runs the analyst roles, Verifier, and investor persona. The live-run log shows the provider and model.
 
 Start the web desk from the repository root:
 
@@ -35,7 +35,22 @@ Start the web desk from the repository root:
 uv run --project equity_research_team --locked page
 ```
 
-Keep that terminal open and visit [the local desk](http://127.0.0.1:8000/). Enter a ticker such as `AAPL` and click **Run joined desk**. Enter `SCREEN` to run the spinoff screen. For saved NVDA or WMT fallback evidence, **Open saved fallback** loads the saved files offline and displays a fallback notice.
+Keep that terminal open and use the local address printed by the desk. The [default address](http://127.0.0.1:8000/) uses port 8000. If that port is in use, start the desk on another available port, such as 8002.
+
+Windows PowerShell:
+
+```powershell
+$env:EQUITY_RESEARCH_PAGE_PORT = "8002"
+uv run --project equity_research_team --locked page
+```
+
+macOS or Linux:
+
+```bash
+EQUITY_RESEARCH_PAGE_PORT=8002 uv run --project equity_research_team --locked page
+```
+
+Enter a ticker such as `AAPL` and click **Run joined desk**. Enter `SCREEN` to run the spinoff screen. For saved NVDA or WMT fallback evidence, **Open saved fallback** loads the saved files offline and displays a fallback notice.
 
 Run tests without credentials or network access:
 

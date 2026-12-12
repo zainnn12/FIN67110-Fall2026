@@ -13,7 +13,7 @@ uv sync --project equity_research_team --locked
 uv run --project equity_research_team --locked page
 ```
 
-Keep the terminal open and visit [the local desk](http://127.0.0.1:8000/). Enter a ticker and select **Run joined desk**. Enter `SCREEN` to search the registry for an eligible spinoff. A successful run saves the joined report, the analyst report with Verifier marks, a worksheet, and the source manifest in a timestamped run folder. Use `AAPL` to see a company report or `MSGR` to see a spinoff with a matched Form 10 valuation.
+Keep the terminal open and visit the local address it prints. If port 8000 is in use, follow the [README port instructions](README.md#run-the-desk). Enter a ticker and select **Run joined desk**. Enter `SCREEN` to search the registry for an eligible spinoff. A successful run saves the joined report, the analyst report with Verifier marks, a worksheet, and the source manifest in a timestamped run folder. Use `AAPL` to see a company report or `MSGR` to see a spinoff with a matched Form 10 valuation.
 
 ## Saved evidence demo
 
@@ -32,7 +32,7 @@ export EQUITY_DESK_SAVED_AAPL="path/to/the/AAPL/agent/folder"
 uv run --project equity_research_team --locked page
 ```
 
-1. Open [the local desk](http://127.0.0.1:8000/). Enter `SCREEN` and select
+1. Open the local address printed in the terminal. Enter `SCREEN` and select
    **Run from saved evidence**. Find MSGR and its saved next checks for the
    comparable parent asset figure and the 20-trading-day close.
    **Research MSGR** starts live research with this registry record.
@@ -142,7 +142,7 @@ flowchart TD
 
 See [audits and ready-check record](AUDITS.md). We chose MATW because it has a timed report and a teammate's source review. We chose CPRT because its release presents a combined revenue label and reports both GAAP and adjusted EPS, which exercise the desk's source selection.
 
-Ansh's December 1 Windows fresh-clone test produced an Apple report from published commit `a1d0091`. He used help for setup and UTF-8 troubleshooting. Walmart and Microsoft also produced reports after retries on his local liquidity-fix branch. This gives the team a record of the assisted setup and the issues to address for an unassisted run.
+Ansh's December 1 Windows fresh-clone test produced an Apple report from published commit `a1d0091` with setup and UTF-8 help. Walmart and Microsoft also produced reports after retries on his local liquidity-fix branch. On December 12, Krishmi reported that JPM completed on Windows with the hook passing on commit `346275b` after she restored the saved line endings and changed the port. The repository now addresses both setup issues. A run using only the README on the corrected version is pending. [Fresh-clone record](AUDITS.md#windows-fresh-clone-run--krishmi-appuhamilage)
 
 ## Client recommendation
 

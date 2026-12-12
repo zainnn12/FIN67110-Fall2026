@@ -1,6 +1,22 @@
 # Three Musketeers report audits
 
-**Ready check record:** Ansh Doshi, December 1, 2026, fresh clone on his Windows computer. Command `uv run --project equity_research_team --locked page`. He entered his chosen tickers and selected **Run joined desk** in the browser. AAPL produced a final report on published commit `a1d0091`. Help needed: **Yes**, including Windows setup and UTF-8 troubleshooting. The recorded outcome is an assisted run.
+**Latest fresh-clone run:** Krishmi Appuhamilage reported that JPM completed on Windows on December 12, 2026, at commit `346275b81ed01c15c9101b32c83b617916203972`. She used `uv run --project equity_research_team --locked page` on port 8002 after applying the setup changes below. A run using only the README on the corrected version is pending.
+
+## Windows fresh-clone run — Krishmi Appuhamilage
+
+| Item | Reported evidence |
+|---|---|
+| Setup | `git clone` and `git checkout 346275b`, followed by `uv sync --project equity_research_team --locked` |
+| Start and run | `uv run --project equity_research_team --locked page` with `EQUITY_RESEARCH_PAGE_PORT=8002`, then **Run joined desk** in the browser for JPM |
+| Result | Completed. Hook **PASS**. Client recommendation **Under review** because the saved research lacked a recommendation and deciding number together. |
+| Saved report path | `runs\desk\DESK_2026-12-12_14-44-31-783428\final_report.md` |
+| Help | The report describes two setup changes outside the README at that commit. Whether Krishmi received outside help was unreported. |
+
+The first run stopped at the factor preregistration check after the Windows checkout changed the line endings. Krishmi set `core.autocrlf` to `false` and checked out that file again. She used port 8002 because an older desk occupied port 8000. The later repository update pins the preregistration file to LF line endings and documents the port setting. The optional `python3 check_env.py` command was untested in this clone and was removed from the README.
+
+## Earlier fresh-clone run — Ansh Doshi
+
+Ansh ran the desk from a fresh clone on his Windows computer on December 1, 2026. He started it with `uv run --project equity_research_team --locked page`, entered his chosen tickers, and selected **Run joined desk**. He needed help with Windows setup and UTF-8 troubleshooting.
 
 | Ticker | Version Ansh reported | Result | Report path within his clone |
 |---|---|---|---|
@@ -87,7 +103,7 @@ ACV growth: cash flow change +24.00 million; median $17.90 [PASS]
 All four medians reproduced.
 ```
 
-The companion script uses 5,000 draws, seed 313, and the saved triangular assumptions. It reproduces all four reported medians to the cent for this case. The screenshot records a standalone calculation. The original worksheet valuation remains missing, and the ready-check record remains the assisted December 1 run.
+The companion script uses 5,000 draws, seed 313, and the saved triangular assumptions. It reproduces all four reported medians to the cent for this case. The screenshot records a standalone calculation. The original worksheet valuation remains missing.
 
 ### Additional review findings — outside the scoped CPRT table
 

@@ -1,0 +1,2 @@
+# The factor check verifies the saved file's SHA-256 digest.
+/runs/factor_check/factor_preregistration.json text eol=lf
