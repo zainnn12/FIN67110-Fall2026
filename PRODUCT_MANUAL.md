@@ -138,7 +138,7 @@ flowchart TD
 | Report | Automatic Verifier marks | Evidence review and scope |
 |---|---|---|
 | MATW, November 20 live report | 16 correct, 4 wrong, 37 unsupported | Ansh checked the timing, operating cash flow, prior close, and recorded Verifier totals. The prior close comes from market data. The worksheet left the valuation uncomputed. |
-| CPRT, December 1 live report | 4 correct, 8 wrong, 75 unsupported | The release and saved close support all nine reported rows in the draft audit. The worksheet left the valuation uncomputed. |
+| CPRT, December 1 live report | 4 correct, 8 wrong, 75 unsupported | The source audit found 10 supported rows, 0 errors, and 1 missing original worksheet valuation. The audit also reproduces the December 11 scenario calculations. |
 
 See [audits and ready-check record](AUDITS.md). We chose MATW because it has a timed report and a teammate's source review. We chose CPRT because its release presents a combined revenue label and reports both GAAP and adjusted EPS, which exercise the desk's source selection.
 
