@@ -4,13 +4,13 @@
 - **Team:** Three Musketeers — FIN 67110, Fall 2026
 - **Review preparation date:** December 11, 2026
 - **Reviewed commit:** `346275b81ed01c15c9101b32c83b617916203972`
-- **Status:** AI-assisted review and local scenario reproduction. Ansh’s accompanying message says personal source checks and independent sign-off are pending.
+- **Status:** Personal source checks and marks confirmed on December 12, 2026. Ansh disclosed AI assistance for cross-verification. A separate AI-free pass remains unconfirmed.
 
 ## 1. Scope and conclusion
 
 This review addresses the existing 11-row Copart section of `AUDITS.md`, the original worksheet, saved closing price, annual valuation inputs and three supplemental valuation scenarios. It does not replace a full audit of every claim in the original analyst report.
 
-The AI-assisted source review supports all ten existing numerical marks. The original worksheet's missing valuation is correctly disclosed. No change to the existing 11 numerical/missing marks is proposed, subject to Ansh's personal confirmation.
+The AI-assisted source review supports all ten existing numerical marks. The original worksheet's missing valuation is correctly disclosed. On December 12, Ansh agreed with all 11 existing marks and reported no corrections.
 
 | Scoped count | Result |
 |---|---:|
@@ -119,8 +119,8 @@ These are potential stale-data/citation issues in the original report, not new e
 
 ## 7. Reviewer confirmation and AI disclosure
 
-ChatGPT assisted with the source comparisons, arithmetic, standalone Python reproduction and preparation of this document. The original desk was not rerun by ChatGPT. The final teammate sign-off must reflect the review Ansh actually performed.
+ChatGPT assisted with the source comparisons, arithmetic, standalone Python reproduction and preparation of this document.
 
-**Personal source checks and independent sign-off:** Pending.
+**Personal confirmation:** Ansh reported personally reviewing the 11 source rows with AI cross-verification. On December 12, 2026, he confirmed agreement with all existing marks and reported no corrections. A separate AI-free pass remains unconfirmed.
 
-**Scoped error/missing counts:** 0 / 1 from the AI-assisted review of the existing 11-row table.
+**Confirmed scoped counts:** 0 errors and 1 missing valuation in the 11-row table.
