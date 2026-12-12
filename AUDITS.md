@@ -1,8 +1,21 @@
 # Three Musketeers report audits
 
-**Latest fresh-clone run:** Krishmi Appuhamilage reported that JPM completed on Windows on December 12, 2026, at commit `346275b81ed01c15c9101b32c83b617916203972`. She used `uv run --project equity_research_team --locked page` on port 8002 after applying the setup changes below. A run using only the README on the corrected version is pending.
+**Ready check:** An unassisted run using only the README is pending. In the latest Windows fresh clone, Krishmi Appuhamilage reported that KO and PEP completed with the hook passing after AI setup help and a UTF-8 workaround.
 
 ## Windows fresh-clone run — Krishmi Appuhamilage
+
+On December 12, 2026, Krishmi cloned `checkpoint3-completion` into a new folder and checked out `2453590a1244bdf05f62db4d41921546bcd270bc`. She reported running `uv sync --project equity_research_team --locked`, copying `.env.example` to `.env` and setting up Purdue GenAI, then launching `uv run --project equity_research_team --locked page` with `EQUITY_RESEARCH_PAGE_PORT=8002`. She selected **Run joined desk** for each ticker. Claude assisted with cloning, installation, `.env` setup, and restarting the desk.
+
+| Ticker | Reported result | Report path within her clone |
+|---|---|---|
+| KO | Complete. Hook **PASS**. | `runs/desk/DESK_2026-12-12_15-47-17-469979/final_report.md` |
+| PEP | Complete. Hook **PASS**. | `runs/desk/DESK_2026-12-12_15-55-42-836792/final_report.md` |
+
+Both reports displayed **Under review** because the advisor output lacked a reproducible Buy, Hold, or Sell call with a matching quarterly deciding figure. The factor preregistration file kept the expected line endings. The first KO attempt failed when the worksheet opened `investor_persona.md` with the Windows default encoding. KO and PEP completed after restarting with `PYTHONUTF8=1`. The desk now reads its worksheet and report files explicitly as UTF-8. Krishmi also entered `ANT` and reported that the desk could find no primary Form 10-Q or 10-K for that run.
+
+### Earlier JPM run on December 12
+
+Krishmi checked out `346275b81ed01c15c9101b32c83b617916203972` for this run.
 
 | Item | Reported evidence |
 |---|---|

@@ -23,16 +23,16 @@ def evidence_numbers(run_dir:Path, supplemental_paths=()):
     texts=[]
     for path in run_dir.iterdir():
         if path.is_file() and (path.suffix.lower()==".txt" or path.name in {"facts.json","worksheet.json","worksheet_closes.json","manifest.json","verification_summary.json","live_record.json"}):
-            try:texts.append(path.read_text(errors="replace"))
+            try:texts.append(path.read_text(encoding="utf-8", errors="replace"))
             except OSError:pass
     config=Path(__file__).with_name("worksheet_config.json")
-    if config.exists(): texts.append(config.read_text())
+    if config.exists(): texts.append(config.read_text(encoding="utf-8"))
     supplemental=[]
     for item in supplemental_paths:
         path=Path(item)
         if path.is_file():
             supplemental.append(path)
-            texts.append(path.read_text(errors="replace"))
+            texts.append(path.read_text(encoding="utf-8", errors="replace"))
     values=set()
     for text in texts:
         for match in NUMBER.finditer(text):
@@ -48,7 +48,7 @@ def is_source_line_locator(line:str,start:int) -> bool:
 def validate_report(report_path:Path,run_dir:Path,supplemental_paths=()):
     report_path=Path(report_path); run_dir=Path(run_dir)
     allowed=evidence_numbers(run_dir,supplemental_paths=supplemental_paths)
-    text=report_path.read_text(errors="replace")
+    text=report_path.read_text(encoding="utf-8", errors="replace")
     for line_no,line in enumerate(text.splitlines(),1):
         for match in NUMBER.finditer(line):
             token=normalize(match.group(0))

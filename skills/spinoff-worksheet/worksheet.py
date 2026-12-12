@@ -17,8 +17,8 @@ from research_roles import build_role_client, number_document_lines
 from spinoff_worksheet_hook import validate_report
 from closes_reader import CloseReaderError, FinancialDatasetsClosesReader
 
-CONFIG = json.loads((Path(__file__).parent / "worksheet_config.json").read_text())
-PERSONA = (Path(__file__).parent / "investor_persona.md").read_text()
+CONFIG = json.loads((Path(__file__).parent / "worksheet_config.json").read_text(encoding="utf-8"))
+PERSONA = (Path(__file__).parent / "investor_persona.md").read_text(encoding="utf-8")
 Q = Decimal("0.01")
 FORM10_EXTRACTION_SPECS = {
     "0001193125-26-409182": {
@@ -106,7 +106,7 @@ def parse_form10_comparable_annual_pro_forma(path: Path, *, accession: str | Non
     extraction=FORM10_EXTRACTION_SPECS.get(saved_accession)
     if extraction is None:
         raise ValueError(f"No verified Form 10 extraction map exists for accession {saved_accession}.")
-    lines=path.read_text(errors="strict").splitlines()
+    lines=path.read_text(encoding="utf-8", errors="strict").splitlines()
     def saved_line(number:int, label:str) -> str:
         if number > len(lines): raise ValueError(f"Saved Form 10 has no line {number}.")
         line=lines[number-1]
@@ -177,12 +177,12 @@ def aligned_owner_cash_flow(data):
     return None, vals, "not computed: "+"; ".join(errors)
 
 def source_texts(run_dir):
-    return [p.read_text(errors="replace") for p in run_dir.glob("*.txt") if p.is_file()]
+    return [p.read_text(encoding="utf-8", errors="replace") for p in run_dir.glob("*.txt") if p.is_file()]
 
 def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None, form10_accession: str | None = None, distribution_date: str | None = None):
     facts_path = run_dir / "facts.json"
     if not facts_path.is_file(): raise ValueError(f"Missing saved facts.json in {run_dir}")
-    data = json.loads(facts_path.read_text())
+    data = json.loads(facts_path.read_text(encoding="utf-8"))
     if distribution_date and not data.get("reported_after_spin_ttm") and not data.get("worksheet_basis"):
         saved_annual = data.get("annual_valuation_facts") or data.get("facts", {})
         earnings = (saved_annual.get("net_income") or {}).get("current") or {}
@@ -210,7 +210,7 @@ def assemble(run_dir: Path, ticker: str, *, form10_evidence: Path | None = None,
     # Price is accepted only from deterministic saved close evidence, not the agent prose.
     px_file = run_dir / "worksheet_closes.json"
     if px_file.is_file():
-        close_rows = json.loads(px_file.read_text()).get("closes", [])
+        close_rows = json.loads(px_file.read_text(encoding="utf-8")).get("closes", [])
         eligible = sorted((r for r in close_rows if r.get("date") and r.get("close")), key=lambda r:r["date"])
         if eligible: price = Decimal(str(eligible[-1]["close"]))
     result = {"ticker": ticker.upper(), "run_dir": str(run_dir), "source_basis": basis,
@@ -254,7 +254,7 @@ def persona_call(result, run_dir, client=None):
         for path in run_dir.glob(f"{prefix}*.txt")
     )
     release_path = release_paths[0] if release_paths else None
-    release = release_path.read_text(errors="replace") if release_path else ""
+    release = release_path.read_text(encoding="utf-8", errors="replace") if release_path else ""
     accession = release_path.stem.rsplit("_", 1)[-1] if release_path else None
     if accession:
         accession = re.sub(r"^(\d{10})(\d{2})(\d{6})$", r"\1-\2-\3", accession)
@@ -270,9 +270,9 @@ def persona_call(result, run_dir, client=None):
         and set(RELEASE_FIGURE.findall(line)) - opening_figures
     }
     evidence = {
-        "verified_team_report": verified_path.read_text(),
+        "verified_team_report": verified_path.read_text(encoding="utf-8"),
         "worksheet_computations": result,
-        "saved_filing_facts": json.loads((run_dir / "facts.json").read_text()),
+        "saved_filing_facts": json.loads((run_dir / "facts.json").read_text(encoding="utf-8")),
         "earnings_release_opening_paragraph_candidate": first_paragraph,
         "earnings_release_accession": accession,
         "saved_earnings_release": number_document_lines(release),
@@ -328,7 +328,7 @@ def persona_call(result, run_dir, client=None):
 def offline_persona(result, run_dir):
     """Create correction prose from deterministic results and a saved insight only."""
     saved_path=run_dir/"persona_model_call.json"
-    saved=json.loads(saved_path.read_text()) if saved_path.is_file() else {}
+    saved=json.loads(saved_path.read_text(encoding="utf-8")) if saved_path.is_file() else {}
     if result.get("base_owner_cash_flow_usd_millions") is None:
         analysis = "A comparable cash-flow basis is needed to estimate a value."
     elif result.get("last_eligible_close_usd") is None:
@@ -342,7 +342,7 @@ def apply_saved_market_data(result, run_dir):
     """Load only an existing close file; never call a market-data client."""
     path=run_dir/"worksheet_closes.json"
     if not path.is_file(): raise ValueError("Offline regeneration requires saved worksheet_closes.json.")
-    rows=json.loads(path.read_text()).get("closes",[])
+    rows=json.loads(path.read_text(encoding="utf-8")).get("closes",[])
     eligible=sorted((row for row in rows if row.get("date") and row.get("close")),key=lambda row:row["date"])
     if eligible:
         result["last_eligible_close_usd"]=str(eligible[-1]["close"])
@@ -415,7 +415,7 @@ def score_persona_criteria(result,run_dir,data):
 
 def calculate_liquidity(result, run_dir):
     close_path = run_dir / "worksheet_closes.json"
-    close_rows = json.loads(close_path.read_text()).get("closes", []) if close_path.is_file() else []
+    close_rows = json.loads(close_path.read_text(encoding="utf-8")).get("closes", []) if close_path.is_file() else []
     if close_rows:
         dollar_volumes=[]
         for row in close_rows:
@@ -440,7 +440,7 @@ def calculate_liquidity(result, run_dir):
         result["low_value_per_share_usd"]=decimal_text(low)
         price=Decimal(result["last_eligible_close_usd"])
         result["view"]="Price is at or below low-case value" if price<=low else "Price is above low-case value"
-        data=json.loads((run_dir/"facts.json").read_text()) if (run_dir/"facts.json").exists() else {}
+        data=json.loads((run_dir/"facts.json").read_text(encoding="utf-8")) if (run_dir/"facts.json").exists() else {}
         score_persona_criteria(result,run_dir,data)
         scores=result.get("criterion_scores",{})
         known_all=all(item.get("number") not in (None,"not known") for item in scores.values())
@@ -449,7 +449,7 @@ def calculate_liquidity(result, run_dir):
         result["conviction"]="High" if price<=low*Decimal("0.80") and positive and known_all and pct is not None and pct<=Decimal("1") else "Low"
     pct=Decimal(result["purchase_size_percent"]) if result.get("purchase_size_percent") else None
     liquidity_score=2 if pct is not None and pct<=Decimal("0.5") else (1 if pct is not None and pct<=Decimal("1") else 0)
-    data=json.loads((run_dir/"facts.json").read_text()) if (run_dir/"facts.json").exists() else {}
+    data=json.loads((run_dir/"facts.json").read_text(encoding="utf-8")) if (run_dir/"facts.json").exists() else {}
     score_persona_criteria(result,run_dir,data)
     return result
 
@@ -541,7 +541,7 @@ def main():
             (run_dir/"persona_model_call.json").write_text(json.dumps(persona,indent=2)+"\n")
     result["display_values"] = worksheet_display(result)
     out=run_dir/"worksheet.json"; out.write_text(json.dumps(result,indent=2)+"\n")
-    report=format_output(result,persona); path=run_dir/"worksheet.md"; path.write_text(report)
+    report=format_output(result,persona); path=run_dir/"worksheet.md"; path.write_text(report, encoding="utf-8")
     supplemental=[a.form10_evidence] if a.form10_evidence else []
     validate_report(path, a.run_dir.resolve(), supplemental_paths=supplemental)
     if a.offline:

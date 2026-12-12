@@ -142,7 +142,7 @@ flowchart TD
 
 See [audits and ready-check record](AUDITS.md). We chose MATW because it has a timed report and a teammate's source review. We chose CPRT because its release presents a combined revenue label and reports both GAAP and adjusted EPS, which exercise the desk's source selection.
 
-Ansh's December 1 Windows fresh-clone test produced an Apple report from published commit `a1d0091` with setup and UTF-8 help. Walmart and Microsoft also produced reports after retries on his local liquidity-fix branch. On December 12, Krishmi reported that JPM completed on Windows with the hook passing on commit `346275b` after she restored the saved line endings and changed the port. The repository now addresses both setup issues. A run using only the README on the corrected version is pending. [Fresh-clone record](AUDITS.md#windows-fresh-clone-run--krishmi-appuhamilage)
+Ansh's December 1 Windows fresh-clone test produced an Apple report from published commit `a1d0091` with setup and UTF-8 help. Walmart and Microsoft also produced reports after retries on his local liquidity-fix branch. On December 12, Krishmi reported that JPM completed with the hook passing on `346275b` after she restored the saved line endings and changed the port. She then tested `2453590` on Windows in a new clone. The factor preregistration check passed, and KO and PEP produced final reports with the hook passing after AI setup help and a UTF-8 workaround. Both recommendations remained **Under review**. The desk now uses explicit UTF-8 for the worksheet and report files. An unassisted run using only the README is pending. [Fresh-clone record](AUDITS.md#windows-fresh-clone-run--krishmi-appuhamilage)
 
 ## Client recommendation
 

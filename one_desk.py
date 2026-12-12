@@ -28,7 +28,9 @@ def create_run_dir(root:Path=ROOT/"runs"/"desk") -> Path:
 
 def run_command(name,command,run_dir,*,cwd=ROOT,env=None):
     started=time.monotonic()
-    proc=subprocess.run(command,cwd=cwd,env=env,text=True,capture_output=True)
+    child_env = dict(os.environ if env is None else env)
+    child_env["PYTHONIOENCODING"] = "utf-8"
+    proc=subprocess.run(command,cwd=cwd,env=child_env,encoding="utf-8",capture_output=True)
     elapsed=time.monotonic()-started
     (run_dir/f"{name}_stdout.txt").write_text(proc.stdout,encoding="utf-8")
     (run_dir/f"{name}_stderr.txt").write_text(proc.stderr,encoding="utf-8")
@@ -62,7 +64,7 @@ def saved_filing_team(run_dir: Path, ticker: str) -> Path | None:
 def registry_row(ticker:str,registry_path:Path|None):
     if registry_path is None or not registry_path.is_file(): return None
     ticker = str(ticker or "")
-    rows=json.loads(registry_path.read_text()).get("records",[])
+    rows=json.loads(registry_path.read_text(encoding="utf-8")).get("records",[])
     return next((x for x in rows if str(x.get("ticker","")).upper()==ticker.upper()),None)
 
 def saved_form10_evidence(ticker:str,spinoff:dict|None) -> tuple[Path|None,str|None]:
@@ -77,7 +79,7 @@ def saved_form10_evidence(ticker:str,spinoff:dict|None) -> tuple[Path|None,str|N
 def worksheet_supplemental_evidence(team_dir:Path) -> list[Path]:
     path=team_dir/"worksheet.json"
     if not path.is_file(): return []
-    data=json.loads(path.read_text())
+    data=json.loads(path.read_text(encoding="utf-8"))
     evidence=[]
     for item in data.get("source_evidence",[]):
         candidate=Path(item)
@@ -89,7 +91,7 @@ def assemble_final(run_dir:Path,team_dir:Path|None,worksheet_path:Path|None,tick
                    *, result_first: bool = True):
     filing_items=[]
     if team_dir and (team_dir/"manifest.json").is_file():
-        filing_items=json.loads((team_dir/"manifest.json").read_text()).get("documents",[])
+        filing_items=json.loads((team_dir/"manifest.json").read_text(encoding="utf-8")).get("documents",[])
     first="Filings read: "+("; ".join(f"{x.get('label','filing')} (accession {x.get('accession_number','not known')})" for x in filing_items) if filing_items else "none; no issuer filing was read")
     ticker = str(ticker or "not applicable")
     filing_only = (run_dir / "filing_only.json").is_file()
@@ -108,7 +110,7 @@ def assemble_final(run_dir:Path,team_dir:Path|None,worksheet_path:Path|None,tick
         lines = [first, "", *title, ""]
     lines.extend(["## Spinoff screen", "not applicable" if spinoff is None else f"Registry record: {spinoff.get('company','not known')} ({ticker.upper()}); stage {spinoff.get('stage','not known')}. See the saved registry row for source citations.", "", "## Analyst coverage" if filing_only else "## Verified team report", str(team_report) if filing_only else f"Saved report: {team_report}", "", "## Worksheet view"])
     if worksheet_path and worksheet_path.is_file():
-        lines.extend([worksheet_path.read_text().rstrip(),""])
+        lines.extend([worksheet_path.read_text(encoding="utf-8").rstrip(),""])
     else:
         lines.append("not applicable: screen has no ranked ticker.")
     if team_dir:
@@ -142,7 +144,7 @@ def finalize_outputs(run_dir:Path,team_dir:Path,worksheet_path:Path,ticker:str,s
     report=assemble_final(run_dir,team_dir,worksheet_path,ticker,spinoff)
     final=run_dir/"final_report.md"
     draft = run_dir / ".final_report.tmp"
-    draft.write_text(report,encoding="utf-8")
+    draft.write_text(report,encoding="utf-8",newline="\n")
     assembler_elapsed=time.monotonic()-started
     (run_dir/"final_assembler_timing.json").write_text(json.dumps({"part":"final_assembler","elapsed_seconds":round(assembler_elapsed,6),"return_code":0},indent=2)+"\n")
     print(f"Part final_assembler: {assembler_elapsed:.3f} seconds")
@@ -214,8 +216,8 @@ def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None,
             seeker_dir=Path(seeker_match.group(1).strip())
             current_registry=seeker_dir/"registry.json"
         save_screen(run_dir, current_registry, seeker_dir)
-        manifest=json.loads((seeker_dir/"manifest.json").read_text())
-        ranked=[] if saved_screen else json.loads((seeker_dir/"evaluation_final.json").read_text()).get("ranked",[])
+        manifest=json.loads((seeker_dir/"manifest.json").read_text(encoding="utf-8"))
+        ranked=[] if saved_screen else json.loads((seeker_dir/"evaluation_final.json").read_text(encoding="utf-8")).get("ranked",[])
         pick=next((str(x.get("ticker","")) for x in ranked if x.get("ticker")),"")
         (run_dir/"picker.json").write_text(json.dumps({"source_registry":str(current_registry),"ranked_count":manifest.get("ranked_count",0),"selected_ticker":pick or None,"status":"picked" if pick else "not applicable"},indent=2)+"\n")
         picker_elapsed=time.monotonic()-start
@@ -227,7 +229,7 @@ def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None,
                 print(f"Part {part}: 0.000 seconds (not applicable: no ranked ticker)")
             assembler_start=time.monotonic()
             report=assemble_final(run_dir,None,None,"not applicable",None)
-            final=run_dir/"final_report.md"; final.write_text(report)
+            final=run_dir/"final_report.md"; final.write_text(report,encoding="utf-8",newline="\n")
             assembler_elapsed=time.monotonic()-assembler_start
             (run_dir/"final_assembler_timing.json").write_text(json.dumps({"part":"final_assembler","elapsed_seconds":round(assembler_elapsed,6),"return_code":0},indent=2)+"\n")
             print(f"Part final_assembler: {assembler_elapsed:.3f} seconds")
@@ -323,7 +325,7 @@ def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None,
 
 def replay(run_dir:Path) -> bool:
     """Reassemble from saved text only; no network client is called."""
-    run_dir=run_dir.resolve(); manifest=json.loads((run_dir/"run_manifest.json").read_text())
+    run_dir=run_dir.resolve(); manifest=json.loads((run_dir/"run_manifest.json").read_text(encoding="utf-8"))
     team_dir=run_dir / manifest["team_run"] if manifest.get("team_run") else None
     worksheet=run_dir / manifest["worksheet"] if manifest.get("worksheet") else None
     registry=read_json(run_dir / "selected_registry_record.json")

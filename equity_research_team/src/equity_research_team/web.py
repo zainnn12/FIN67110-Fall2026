@@ -107,8 +107,9 @@ def build_command(run_input: RunInput) -> list[str]:
 
 
 def build_environment(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Make the src-layout package importable in the child process."""
+    """Set the package path and log encoding for the child process."""
     environment = dict(os.environ if base_env is None else base_env)
+    environment["PYTHONIOENCODING"] = "utf-8"
     import_paths = [str(PACKAGE_SOURCE_DIR), str(WORKSPACE_DIR)]
     existing = environment.get("PYTHONPATH", "")
     if existing:
@@ -232,7 +233,7 @@ def _run_team(run_id: str, run_input: RunInput) -> None:
             env=build_environment(),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True,
+            encoding="utf-8",
             bufsize=1,
         )
         assert process.stdout is not None
