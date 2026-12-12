@@ -1,6 +1,6 @@
 # Three Musketeers report audits
 
-**Ready check:** An unassisted run using only the README is pending. In the latest Windows fresh clone, Krishmi Appuhamilage reported that KO and PEP completed with the hook passing after AI setup help and a UTF-8 workaround.
+**Fresh-clone check:** Krishmi Appuhamilage ran `uv run --project equity_research_team --locked page` on Windows on December 12, 2026. KO and PEP completed with the hook passing after AI setup help and a UTF-8 workaround. The README-only result remains unverified.
 
 ## Windows fresh-clone run — Krishmi Appuhamilage
 

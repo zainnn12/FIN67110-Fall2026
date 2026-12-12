@@ -142,7 +142,7 @@ flowchart TD
 
 See [audits and ready-check record](AUDITS.md). We chose MATW because it has a timed report and a teammate's source review. We chose CPRT because its release presents a combined revenue label and reports both GAAP and adjusted EPS, which exercise the desk's source selection.
 
-Ansh's December 1 Windows fresh-clone test produced an Apple report from published commit `a1d0091` with setup and UTF-8 help. Walmart and Microsoft also produced reports after retries on his local liquidity-fix branch. On December 12, Krishmi reported that JPM completed with the hook passing on `346275b` after she restored the saved line endings and changed the port. She then tested `2453590` on Windows in a new clone. The factor preregistration check passed, and KO and PEP produced final reports with the hook passing after AI setup help and a UTF-8 workaround. Both recommendations remained **Under review**. The desk now uses explicit UTF-8 for the worksheet and report files. An unassisted run using only the README is pending. [Fresh-clone record](AUDITS.md#windows-fresh-clone-run--krishmi-appuhamilage)
+Ansh's December 1 Windows fresh-clone test produced an Apple report from published commit `a1d0091` with setup and UTF-8 help. Walmart and Microsoft also produced reports after retries on his local liquidity-fix branch. On December 12, Krishmi reported that JPM completed with the hook passing on `346275b` after she restored the saved line endings and changed the port. She then tested `2453590` on Windows in a new clone. The factor preregistration check passed, and KO and PEP produced final reports with the hook passing after AI setup help and a UTF-8 workaround. Both recommendations remained **Under review**. The desk now uses explicit UTF-8 for the worksheet and report files. The README-only result remains unverified. [Fresh-clone record](AUDITS.md#windows-fresh-clone-run--krishmi-appuhamilage)
 
 ## Client recommendation
 
@@ -155,7 +155,7 @@ The team would revisit this view when a filing supplies comparable post-spin ear
 | Evidence | Recorded view at entry | Subsequent price result | Scored? |
 |---|---|---|---|
 | MATW weekly live report | Valuation not computed. Pre-reaction view time uncaptured. | No eligible view-to-price comparison in the saved record | No |
-| MSGR local valuation demo | Price above low-case value. Low conviction. | Later price outcome pending | No |
+| MSGR local valuation demo | Price above low-case value. Low conviction. | $278.66 on December 4, 2026, up 2.85% from the $270.93 reference close used in the demo. [Saved price follow-up](runs/lab07/MSGR_PRICE_FOLLOWUP.md) | No. Descriptive price follow-up. |
 | CPRT weekly live report | Valuation not computed | No eligible view-to-price comparison in the saved record | No |
 | **Totals** | **0 eligible comparisons** | **Hit rate and same-sample base rate uncomputed** | — |
 
@@ -188,7 +188,7 @@ a saved evidence feed. The supplied v2 prospective sample is empty.
 
 ## Decision log
 
-See the [decision log](DECISION_LOG.md) for the filing and worksheet errors we found, the checks used, and the parts-alone comparison status.
+See the [decision log](DECISION_LOG.md) for the filing and worksheet errors we found, the checks we used, and the matched offline MSGR comparison.
 
 ## Roles and contributions
 
