@@ -75,16 +75,28 @@ def worksheet_supplemental_evidence(team_dir:Path) -> list[Path]:
         if candidate.is_file(): evidence.append(candidate)
     return evidence
 
-def assemble_final(run_dir:Path,team_dir:Path|None,worksheet_path:Path|None,ticker:str,spinoff:dict|None):
+def assemble_final(run_dir:Path,team_dir:Path|None,worksheet_path:Path|None,ticker:str,spinoff:dict|None,
+                   *, result_first: bool = True):
     filing_items=[]
     if team_dir and (team_dir/"manifest.json").is_file():
         filing_items=json.loads((team_dir/"manifest.json").read_text()).get("documents",[])
     first="Filings read: "+("; ".join(f"{x.get('label','filing')} (accession {x.get('accession_number','not known')})" for x in filing_items) if filing_items else "none; no issuer filing was read")
     ticker = str(ticker or "not applicable")
+    filing_only = (run_dir / "filing_only.json").is_file()
     team_report = team_dir / "verified_report.md" if team_dir else "not applicable"
     if team_dir and team_dir.is_relative_to(run_dir) and (run_dir / "factor_check_v2.json").is_file():
         team_report = team_dir.relative_to(run_dir) / "verified_report.md"
-    lines=[first,"","# Joined desk report","",f"Ticker: {ticker.upper()}","", "## Spinoff screen", "not applicable" if spinoff is None else f"Registry record: {spinoff.get('company','not known')} ({ticker.upper()}); stage {spinoff.get('stage','not known')}. See the saved registry row for source citations.","", "## Verified team report", f"Saved report: {team_report}", "", "## Worksheet view"]
+    if filing_only:
+        team_report = "The analyst team did not finish. See the saved filing evidence and worksheet."
+    title = ["# Joined desk report", "", f"Ticker: {ticker.upper()}"]
+    review = read_json(run_dir / "decision_analysis.json", {}).get("recommendation") if result_first else None
+    if review:
+        from desk_decision import client_recommendation
+
+        lines = [*title, "", client_recommendation(review).rstrip(), "", first, ""]
+    else:
+        lines = [first, "", *title, ""]
+    lines.extend(["## Spinoff screen", "not applicable" if spinoff is None else f"Registry record: {spinoff.get('company','not known')} ({ticker.upper()}); stage {spinoff.get('stage','not known')}. See the saved registry row for source citations.", "", "## Analyst coverage" if filing_only else "## Verified team report", str(team_report) if filing_only else f"Saved report: {team_report}", "", "## Worksheet view"])
     if worksheet_path and worksheet_path.is_file():
         lines.extend([worksheet_path.read_text().rstrip(),""])
     else:
@@ -279,7 +291,7 @@ def run_desk(ticker:str,*,run_root:Path|None=None,registry_path:Path|None=None,
     started=time.monotonic()
     final=finalize_outputs(run_dir,team_dir,worksheet_path,selected,record)
     print(f"Part hook_and_assembler: {time.monotonic()-started:.3f} seconds")
-    (run_dir/"run_manifest.json").write_text(json.dumps({"ticker":selected,"screen":screen,"seeker_run":str(seeker_dir) if screen else None,"team_run":str(team_dir.relative_to(run_dir)),"worksheet":str(worksheet_path.relative_to(run_dir)),"registry_path":str(current_registry) if current_registry else None,"final_report":str(final)},indent=2)+"\n")
+    (run_dir/"run_manifest.json").write_text(json.dumps({"ticker":selected,"screen":screen,"seeker_run":str(seeker_dir) if screen else None,"team_run":str(team_dir.relative_to(run_dir)),"worksheet":str(worksheet_path.relative_to(run_dir)),"registry_path":str(current_registry) if current_registry else None,"final_report":str(final),"report_format":"result-first"},indent=2)+"\n")
     print(f"Run folder: {run_dir}\nFinal report: {final}")
     return final
 
@@ -292,7 +304,8 @@ def replay(run_dir:Path) -> bool:
     if registry is None and not (run_dir / "factor_check_v2.json").is_file():
         registry=registry_row(manifest["ticker"],Path(manifest["registry_path"]) if manifest.get("registry_path") else None)
     expected=(run_dir/"final_report.md").read_bytes()
-    actual=assemble_final(run_dir,team_dir,worksheet,manifest.get("ticker"),registry).encode()
+    actual=assemble_final(run_dir,team_dir,worksheet,manifest.get("ticker"),registry,
+                          result_first=manifest.get("report_format") == "result-first").encode()
     target=run_dir/"replay"/"final_report.md"; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(actual)
     passed=hashlib.sha256(expected).digest()==hashlib.sha256(actual).digest()
     report={"status":"PASS" if passed else "FAIL","network_calls":0,"networking":"disabled by file-only implementation","model_calls":0,"modeling":"disabled by file-only implementation","byte_identical":passed,"sha256_saved":hashlib.sha256(expected).hexdigest(),"sha256_replay":hashlib.sha256(actual).hexdigest()}

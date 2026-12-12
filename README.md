@@ -56,6 +56,8 @@ The quarterly extraction reads the release’s period headers and compares reven
 
 The browser shows a report brief after each completed run, with the financial snapshot, cited findings, spinoff status, and Verifier marks. Use **Download PDF** for the report and its available supporting analysis. Open a local report without rerunning it by adding `?report=DESK_<timestamp>` to the desk URL, using the folder name under `runs/desk`.
 
+To see the client view without running a model, select **Open saved Copart report**. The December 1 report opens with the Hold and the main reasons, including the increase in revenue and the decline in operating profit. The AI scenario cards immediately below it use hypothetical assumptions saved with the demo. The desk reads the cited fiscal 2026 Form 10-K rows, calculates each cash-flow change and compares each scenario with the base Monte Carlo valuation using the same 5,000 draws and saved close. The recommendation and scenarios also appear in the PDF. [Copart report](runs/live/CPRT_2026-12-01/CPRT_LIVE_REPORT.md) · [Scenario inputs](runs/live/CPRT_2026-12-01/scenario_demo.json)
+
 ### Decision evidence and valuation
 
 The recommendation panel checks whether the advisor's deciding number can be recomputed from the cited GAAP operating-income row for the matching current and prior-year quarters. If the citation, measure, or periods cannot be checked, the desk withholds the recommendation and explains the gap. The original research output stays in the run folder for review.

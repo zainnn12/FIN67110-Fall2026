@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
-from equity_research_team.report_brief import RUN_FOLDER, build_brief, render_pdf
+from equity_research_team.report_brief import RUN_FOLDER, build_brief, model_service_message, render_pdf
 from equity_research_team.team_flow import PROJECT_DIR, WORKSPACE_DIR
 
 
@@ -31,6 +31,7 @@ FALLBACK_RUNS = {
     "NVDA": WORKSPACE_DIR / "runs/lab09/DESK_2026-11-22_13-37-32-104848",
     "WMT": WORKSPACE_DIR / "runs/lab09/DESK_2026-11-22_13-37-44-279695",
 }
+PUBLISHED_REPORTS = {"CPRT_2026-12-01": "CPRT_LIVE_REPORT.md"}
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,7 @@ class RunRecord:
     report: str = ""
     run_dir: str = ""
     ticker: str = ""
+    published: bool = False
 
 
 _runs: dict[str, RunRecord] = {}
@@ -181,18 +183,19 @@ def _load_saved_fallback(run_id: str, ticker: str) -> None:
     record.report = f"{report.rstrip()}\n\n---\n\n{worksheet}"
     record.ticker = ticker
     record.status = "fallback"
+    brief = build_brief(run_dir, record.report, ticker, fallback=True)
     event = {
         "status": "fallback",
         "banner": FALLBACK_BANNER,
         "ticker": ticker,
         "saved_run": run_dir.name,
-        "failure_reason": failure_reason,
+        "failure_reason": brief["failure"],
         "fallback_report_path": record.report_path,
         "fallback_worksheet_path": _workspace_path(worksheet_path),
         "fallback_manifest_path": _workspace_path(manifest_path),
         "missing_outputs": missing_outputs,
         "report": record.report,
-        "brief": build_brief(run_dir, record.report, ticker, fallback=True),
+        "brief": brief,
     }
     _emit(record, "fallback", **event)
 
@@ -277,7 +280,8 @@ def _run_team(run_id: str, run_input: RunInput) -> None:
         _save_ui_evidence(record, run_input)
     except Exception as exc:  # The exact process output is already in the event log.
         record.status = "failed"
-        _emit(record, "error", status="failed", message=str(exc))
+        _emit(record, "error", status="failed", message=str(exc),
+              display_message=model_service_message(str(exc)) or str(exc))
         _save_ui_evidence(record, run_input)
 
 
@@ -339,25 +343,28 @@ class PageHandler(BaseHTTPRequestHandler):
         if match:
             self._download_pdf(match.group(1))
             return
-        match = re.fullmatch(rf"/api/reports/({RUN_FOLDER})", path)
-        if match:
-            self._open_completed_report(match.group(1))
+        name = path.removeprefix("/api/reports/")
+        if path.startswith("/api/reports/") and (name in PUBLISHED_REPORTS or re.fullmatch(RUN_FOLDER, name)):
+            self._open_completed_report(name)
             return
         self._send_json({"detail": "Not found."}, HTTPStatus.NOT_FOUND)
 
     def _open_completed_report(self, name: str) -> None:
-        desk_root = (WORKSPACE_DIR / "runs" / "desk").resolve()
+        published = name in PUBLISHED_REPORTS
+        desk_root = (WORKSPACE_DIR / "runs" / ("live" if published else "desk")).resolve()
         folder = (desk_root / name).resolve()
-        final = folder / "final_report.md"
-        manifest = folder / "run_manifest.json"
+        final = folder / PUBLISHED_REPORTS.get(name, "final_report.md")
+        manifest = folder / ("manifest.json" if published else "run_manifest.json")
         if folder.parent != desk_root or final.resolve().parent != folder or not final.is_file() or not manifest.is_file():
             self._send_json({"detail": "Completed report not found."}, HTTPStatus.NOT_FOUND)
             return
         try:
             report = final.read_text(encoding="utf-8")
-            ticker = json.loads(manifest.read_text(encoding="utf-8")).get("ticker") or "SCREEN"
+            metadata = json.loads(manifest.read_text(encoding="utf-8"))
+            ticker = metadata.get("company", {}).get("ticker") if published else metadata.get("ticker")
+            ticker = ticker or "SCREEN"
             display = tracker_display(folder)
-            brief = build_brief(folder, report, ticker)
+            brief = build_brief(folder, report, ticker, published=published)
             ui = folder / "ui_evidence.json"
             ui_data = json.loads(ui.read_text(encoding="utf-8")) if ui.is_file() else {}
             log = "\n".join(str(event.get("line", "")) for event in ui_data.get("events", [])
@@ -366,11 +373,11 @@ class PageHandler(BaseHTTPRequestHandler):
             self._send_json({"detail": "The saved report could not be read."}, HTTPStatus.BAD_REQUEST)
             return
         record = RunRecord(uuid.uuid4().hex, status="complete", report_path=str(final),
-                           report=report, run_dir=str(folder), ticker=ticker)
+                           report=report, run_dir=str(folder), ticker=ticker, published=published)
         with _lock:
             _runs[record.run_id] = record
         self._send_json({"run_id": record.run_id, "report": report, "report_path": str(final),
-                         "brief": brief, "log": log, **display})
+                         "brief": brief, "log": log, "replay_available": not published, **display})
 
     def _download_pdf(self, run_id: str) -> None:
         with _lock:
@@ -380,7 +387,8 @@ class PageHandler(BaseHTTPRequestHandler):
             return
         try:
             folder = Path(record.run_dir)
-            brief = build_brief(folder, record.report, record.ticker, fallback=record.status == "fallback")
+            brief = build_brief(folder, record.report, record.ticker,
+                                fallback=record.status == "fallback", published=record.published)
             brief["candidates"] = tracker_display(folder)["candidates"]
             content = render_pdf(brief)
         except (OSError, ValueError, TypeError):
@@ -455,7 +463,7 @@ class PageHandler(BaseHTTPRequestHandler):
 
         with _lock:
             record = _runs.get(run_id)
-            if record is None or record.status != "complete":
+            if record is None or record.status != "complete" or record.published:
                 self._send_json({"detail": "Completed run not found."}, HTTPStatus.NOT_FOUND)
                 return
             run_dir = Path(record.run_dir)

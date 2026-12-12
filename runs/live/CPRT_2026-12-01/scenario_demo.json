@@ -1,0 +1,53 @@
+{
+  "basis": {
+    "accession": "0001193125-26-405731",
+    "start": "2025-08-01",
+    "end": "2026-07-31",
+    "rows": {
+      "net_income": [2114, "Net income attributable to Copart, Inc."],
+      "depreciation_and_amortization": [2178, "Depreciation and amortization, including debt cost"],
+      "property_additions": [2197, "Purchases of property and equipment"],
+      "diluted_shares": [2118, "Diluted weighted average common shares outstanding"],
+      "service_revenue": [2097, "Service revenues"]
+    }
+  },
+  "proposals": [
+    {
+      "title": "The Fed raises rates",
+      "mechanism": "A hypothetical one-percentage-point policy rate increase could make it more expensive for buyers to finance inventory. Test weaker auction cash flow and a separately assumed higher return required by investors.",
+      "watch": "Check service revenue per vehicle and buyer activity in the next results.",
+      "cash_flow_change_pct": -5,
+      "required_return_shift_pp": 1,
+      "growth_shift_pp": 0,
+      "annual_cash_flow_adjustment_millions": 0
+    },
+    {
+      "title": "More salvage vehicles, weaker bids",
+      "mechanism": "Lower used-car values could lead to more total-loss claims while buyers pay less at auction. Test opposing changes in vehicle volume and service revenue per vehicle.",
+      "watch": "Compare auction volume with service revenue per vehicle to see which effect dominates.",
+      "cash_flow_change_pct": 0,
+      "required_return_shift_pp": 0,
+      "growth_shift_pp": 0,
+      "annual_cash_flow_adjustment_millions": 0,
+      "service_revenue_sensitivity": {
+        "volume_change_pct": 10,
+        "revenue_per_vehicle_change_pct": -12,
+        "cash_flow_conversion_pct": 20
+      }
+    },
+    {
+      "title": "ACV revenue grows faster than costs",
+      "mechanism": "Test whether an increase in ACV sales could improve cash generation even after paying additional integration costs.",
+      "watch": "Look for ACV revenue and operating expenses in the next release.",
+      "cash_flow_change_pct": 0,
+      "required_return_shift_pp": 0,
+      "growth_shift_pp": 0,
+      "annual_cash_flow_adjustment_millions": 0,
+      "integration_sensitivity": {
+        "annual_revenue_millions": 160,
+        "cash_flow_conversion_pct": 25,
+        "annual_after_tax_cost_millions": 16
+      }
+    }
+  ]
+}

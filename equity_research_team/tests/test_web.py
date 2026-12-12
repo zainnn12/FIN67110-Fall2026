@@ -153,7 +153,7 @@ def test_saved_fallback_path_reads_files_without_subprocess_or_external_call(
 ):
     run_dir = tmp_path / "DESK_saved"
     run_dir.mkdir()
-    (run_dir / "fallback_report.md").write_text("fallback report\n")
+    (run_dir / "fallback_report.md").write_text("fallback report\n\n- Sanitized error: HTTP 429 `credit_balance_exhausted`.\n")
     (run_dir / "fallback_worksheet.md").write_text("fallback worksheet\n")
     (run_dir / "failure.json").write_text('{"preserved": true}\n')
     (run_dir / "fallback_manifest.json").write_text(json.dumps({
@@ -175,16 +175,19 @@ def test_saved_fallback_path_reads_files_without_subprocess_or_external_call(
     try:
         web._load_saved_fallback(record.run_id, "NVDA")
         assert record.status == "fallback"
-        assert record.report == "fallback report\n\n---\n\nfallback worksheet\n"
+        assert "HTTP 429 `credit_balance_exhausted`." in record.report
         event = record.events[-1]
         assert event["kind"] == "fallback"
         assert event["banner"] == FALLBACK_BANNER
         assert event["ticker"] == "NVDA"
         assert event["saved_run"] == "DESK_saved"
-        assert event["failure_reason"] == "HTTP 429 credit_balance_exhausted"
+        assert event["failure_reason"] == "The model service limit was reached. Please try again later."
+        assert event["brief"]["failure"] == event["failure_reason"]
+        assert "credit_balance_exhausted" not in event["brief"]["analysis_html"]
         assert event["missing_outputs"] == ["joined_final_report", "investment_view"]
         evidence = json.loads((run_dir / "fallback_ui_evidence.json").read_text())
         assert evidence["status"] == "fallback_displayed"
+        assert evidence["failure_reason"] == "HTTP 429 credit_balance_exhausted"
         assert evidence["network_calls"] == 0
         assert evidence["model_calls"] == 0
         assert evidence["live_joined_report_succeeded"] is False
@@ -204,3 +207,43 @@ def test_saved_fallback_rejects_ticker_without_declared_package():
             raise AssertionError("an undeclared fallback ticker must fail")
     finally:
         web._runs.pop(record.run_id, None)
+
+
+def test_report_uses_filing_periods_instead_of_unchecked_analyst_draft(tmp_path):
+    team = tmp_path / "team"
+    team.mkdir()
+    (tmp_path / "run_manifest.json").write_text('{"team_run":"team","ticker":"MFP"}')
+    (team / "manifest.json").write_text('{"company":{"ticker":"MFP"}}')
+    (team / "equity_research_report.md").write_text("FY 2026 revenue was $700 million or $229 million.")
+    (team / "quarterly_release_evidence.json").write_text(json.dumps({"resolved": {
+        "revenue": {"current": "228.9", "prior": "202.3", "unit": "million",
+                    "period_ends": ["2026-10-03", "2025-09-27"]},
+    }}))
+    brief = build_brief(tmp_path, "Saved final report", "MFP")
+    assert "Quarterly revenue" in brief["analysis_html"]
+    assert "$228.9M" in brief["analysis_html"]
+    assert "2026-10-03" in brief["analysis_html"]
+    assert "+13.1%" in brief["analysis_html"]
+    assert "$700 million" not in brief["analysis_html"]
+
+
+def test_published_copart_report_puts_hold_and_reasons_before_metrics():
+    folder = web.WORKSPACE_DIR / "runs" / "live" / "CPRT_2026-12-01"
+    brief = build_brief(folder, (folder / "CPRT_LIVE_REPORT.md").read_text(), "CPRT", published=True)
+    assert brief["coverage"] == "Saved live report"
+    assert "<strong>Hold</strong>" in brief["outcome_html"]
+    for value in ("$32 million", "4.8%", "15.4%"):
+        assert value in brief["outcome_html"]
+    assert "December 1 live record" in brief["analysis_html"]
+    decision = brief["decision"]
+    assert len(decision["valuation"]["current"]["values"]) == 5000
+    assert decision["valuation"]["basis"]["cash_flow"] == "1385373000"
+    assert [round(card["cash_flow_change_millions"], 2) for card in decision["scenarios"]] == [-69.27, -25.4, 24.0]
+    assert [card["median_value"] for card in decision["scenarios"]] == [14.93, 17.27, 17.90]
+    rate_card = decision["scenarios"][0]
+    assert round(sum(rate_card["median_change_breakdown"].values()), 2) == rate_card["median_change"]
+    pages = PdfReader(io.BytesIO(render_pdf(brief))).pages
+    assert "Hold" in pages[0].extract_text()
+    exported = "\n".join(page.extract_text() for page in pages)
+    assert exported.index("Hold") < exported.index("AI scenario cards") < exported.index("Last close")
+    assert "Probabilistic valuation" in exported

@@ -143,8 +143,9 @@ def recommendation_check(team_dir: Path, report: str) -> dict:
 
 def _annual_inputs(facts: dict) -> dict:
     entries = {}
+    annual = facts.get("annual_valuation_facts") or facts.get("facts") or {}
     for key in CASH_FLOW_FIELDS:
-        measure = (facts.get("facts") or {}).get(key) or {}
+        measure = annual.get(key) or {}
         fact = measure.get("current") or {}
         if fact.get("form") != "10-K":
             return {}
@@ -290,7 +291,7 @@ def decision_analysis(run_dir: Path, team_dir: Path, ticker: str, *, spinoff: bo
     """Derive the decision evidence and valuation from saved inputs only."""
     report = team_dir / "equity_research_report.md"
     evidence = recommendation_check(team_dir, report.read_text(encoding="utf-8") if report.is_file() else "")
-    return {
+    analysis = {
         "recommendation": evidence,
         "valuation": probabilistic_valuation(
             ticker, read_record(team_dir / "worksheet.json"), read_record(team_dir / "facts.json"),
@@ -298,6 +299,34 @@ def decision_analysis(run_dir: Path, team_dir: Path, ticker: str, *, spinoff: bo
         ),
         "historical_base_rate": historical_base_rate(run_dir) if spinoff else {},
     }
+
+    if not (run_dir / "filing_only.json").is_file():
+        proposals = read_record(team_dir / "nodes" / "04_investment_advisor_output.json").get("scenario_proposals")
+        if proposals:
+            from desk_scenarios import scenario_impacts
+
+            analysis["scenarios"] = scenario_impacts(analysis["valuation"], proposals)
+    return analysis
+
+
+def client_recommendation(review: dict) -> str:
+    """Put the checked deciding evidence beside the rating it supports."""
+    if not review:
+        return ""
+    rating = review.get("recommendation")
+    evidence = review.get("evidence") or {}
+    if review.get("status") != "deciding number supported" or rating not in {"Buy", "Hold", "Sell"} or not evidence:
+        return f"## Client recommendation\n\n**Under review**\n\n{review['reason']}\n"
+    current, prior = (Decimal(evidence[key]) for key in ("current", "prior"))
+    this_quarter, prior_quarter = evidence["periods"]
+    measure = evidence.get("measure_label", "GAAP operating income")
+    unit = evidence["unit"]
+    return (
+        f"## Client recommendation\n\n**{rating}**\n\n"
+        f"{measure} was {current:,f} {unit} for the quarter ended {this_quarter}, "
+        f"compared with {prior:,f} {unit} for the quarter ended {prior_quarter}.\n\n"
+        f"Source: SEC accession {review['accession']}, saved line {evidence['line']}.\n"
+    )
 
 
 def format_analysis_status(analysis: dict) -> str:

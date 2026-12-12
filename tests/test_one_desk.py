@@ -27,15 +27,26 @@ def test_execution_order_is_code_defined_and_not_model_selected():
     assert '"model_calls":0' in source
 
 
-def test_replay_is_byte_identical_and_file_only(tmp_path, monkeypatch):
+@pytest.mark.parametrize("result_first", [False, True])
+def test_replay_is_byte_identical_and_file_only(tmp_path, monkeypatch, result_first):
     import requests
     run_dir = tmp_path / "saved-run"
     run_dir.mkdir()
-    report = assemble_final(run_dir, None, None, "UNLISTED", None)
+    (run_dir / "decision_analysis.json").write_text(json.dumps({"recommendation": {
+        "status": "deciding number supported", "recommendation": "Hold", "accession": "0000000001-26-000001",
+        "evidence": {"current": "120", "prior": "100", "unit": "USD thousands",
+                     "measure_label": "GAAP operating income", "periods": ["2026-09-30", "2025-09-30"], "line": 10},
+    }}))
+    report = assemble_final(run_dir, None, None, "UNLISTED", None, result_first=result_first)
+    if result_first:
+        assert report.index("**Hold**") < report.index("Filings read")
+    else:
+        assert report.startswith("Filings read")
     (run_dir / "final_report.md").write_text(report)
     (run_dir / "run_manifest.json").write_text(json.dumps({
         "ticker": "UNLISTED", "team_run": None, "worksheet": None,
-        "registry_path": None, "final_report": str(run_dir / "final_report.md")
+        "registry_path": None, "final_report": str(run_dir / "final_report.md"),
+        **({"report_format": "result-first"} if result_first else {}),
     }))
     def no_network(*args, **kwargs):
         raise AssertionError("replay attempted network access")

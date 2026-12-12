@@ -102,6 +102,23 @@ def _with_insight_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
 TEAM_RESEARCH_OUTPUT_SCHEMA = _with_insight_schema(RESEARCH_OUTPUT_SCHEMA)
 TEAM_FINANCIAL_OUTPUT_SCHEMA = _with_insight_schema(FINANCIAL_OUTPUT_SCHEMA)
 TEAM_ADVISOR_OUTPUT_SCHEMA = _with_insight_schema(ADVISOR_OUTPUT_SCHEMA)
+_SCENARIO_FIELDS = {
+    "title": {"type": "string"},
+    "mechanism": {"type": "string"},
+    "watch": {"type": "string"},
+    "cash_flow_change_pct": {"type": "number"},
+    "growth_shift_pp": {"type": "number"},
+    "required_return_shift_pp": {"type": "number"},
+    "annual_cash_flow_adjustment_millions": {"type": "number"},
+}
+TEAM_ADVISOR_OUTPUT_SCHEMA["properties"]["scenario_proposals"] = {
+    "type": "array",
+    "items": {
+        "type": "object", "properties": _SCENARIO_FIELDS,
+        "required": list(_SCENARIO_FIELDS), "additionalProperties": False,
+    },
+}
+TEAM_ADVISOR_OUTPUT_SCHEMA["required"].append("scenario_proposals")
 
 CORRECTION_OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -219,6 +236,14 @@ def _expected_advisor_output() -> dict[str, Any]:
         "deciding_number_source": "The analyst-output source of that number",
         "rationale": "Why the one number decides the recommendation",
         "risks": "Material risks already present in the analyst outputs",
+        "scenario_proposals": (
+            "Up to three distinct company-specific what-if cases, or an empty array. Each has a short title, "
+            "a mechanism describing what could happen, and watch naming the filing evidence to check next. "
+            "Use numeric fields for hypothetical annual owner cash flow percent change, growth and required "
+            "return shifts in percentage points, and an additive after-tax cash flow adjustment in USD millions. "
+            "Use zero for unchanged inputs. The desk calculates the effects. Provide no probabilities, "
+            "modeled values, or new factual claims in these scenarios."
+        ),
         "insight": (
             "One numeric Insight line copied or derived only from an analyst output, with the "
             "same filing quote, accession number, and line range. It must not restate only a "
@@ -568,7 +593,8 @@ class EquityResearchTeamFlow(Flow[TeamState]):
         request = {
             "task": (
                 "Create one thesis and one Buy, Hold, or Sell recommendation from the two "
-                "analyst outputs. Use exactly one deciding number."
+                "analyst outputs. Use exactly one deciding number. Separately propose scenario inputs "
+                "tied to risks or opportunities in those outputs."
             ),
             "context": {
                 "research_analyst_output": self.state.research_output,
@@ -579,13 +605,14 @@ class EquityResearchTeamFlow(Flow[TeamState]):
             },
             "expected_output": _expected_advisor_output(),
         }
-        self.state.advisor_output = self._call_role(
+        output = self._call_role(
             role=ROLE_ADVISOR,
             request=request,
             schema_name="investment_advisor_output",
             output_schema=TEAM_ADVISOR_OUTPUT_SCHEMA,
             artifact_name="04_investment_advisor",
         )
+        self.state.advisor_output = {key: value for key, value in output.items() if key != "scenario_proposals"}
         return self.state.advisor_output
 
     def _manager_request(self) -> dict[str, Any]:

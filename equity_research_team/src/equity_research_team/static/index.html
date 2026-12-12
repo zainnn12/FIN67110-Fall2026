@@ -139,6 +139,9 @@
     .primary { margin-top: 15px; background: #653a78; color: #fff; }
     .primary:hover:not(:disabled) { background: var(--accent-hover); }
     .saved-controls { margin-top: 21px; padding-top: 19px; border-top: 1px solid var(--line); }
+    .saved-controls > a.action { display: block; padding: 10px 12px; margin-bottom: 8px;
+      border: 1px solid #d0b9db; border-radius: 9px; text-align: center; font-size: .87rem;
+      font-weight: 700; text-decoration: none; }
     .shortcut-list { display: flex; flex-wrap: wrap; gap: 7px; margin: 11px 0 12px; }
     .shortcut { min-height: 34px; border-color: #e6cde1; border-radius: 8px; background: var(--blush); color: #71355f; padding: 5px 10px; font-size: .77rem; }
     .shortcut:hover:not(:disabled), .shortcut[aria-pressed="true"] { border-color: #a16a92; background: #f2d8eb; }
@@ -189,13 +192,30 @@
     #fallback-banner { border-color: #dec09d; background: #fff4e5; color: #613c1d; font-weight: 750; }
     #error { border-color: #e5b8c8; background: #fcedf3; color: #742941; overflow-wrap: anywhere; }
     #fallback-meta { margin: 12px 0 19px; border-radius: 10px; background: #f6eff9; padding: 13px; color: var(--accent); font: 12px/1.55 var(--mono); }
-    #report-wrap { margin-top: 23px; }
+    #report-wrap { margin-top: 23px; scroll-margin-top: 20px; }
     .report-header { display: flex; align-items: start; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 21px; }
     #report-title { font-size: clamp(2rem, 5vw, 3rem); }
     #report-meta, .evidence-text { margin-top: 7px; color: var(--muted); font-size: .83rem; }
     #pdf-download { display: inline-flex; align-items: center; min-height: 42px; padding: 8px 14px; border-radius: 10px;
       background: #653a78; color: #fff; font-size: .84rem; font-weight: 750; text-decoration: none; }
     #pdf-download:hover { background: var(--accent-hover); }
+    .client-result { padding: 11px 18px; margin-bottom: 20px; border: 1px solid var(--line);
+      border-left: 4px solid var(--accent); border-radius: 12px; background: var(--blush); }
+    .client-result > h2 { margin-top: 2px; color: var(--accent); }
+    .client-result > p:nth-of-type(1) strong { color: var(--ink); font: 700 2rem/1.1 var(--display); }
+    .client-result li + li { margin-top: 6px; }
+    .scenario-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));
+      gap: 12px; margin-top: 12px; }
+    .scenario-card { padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: var(--wash); }
+    .scenario-card h4 { margin-bottom: 6px; font: 700 1.1rem/1.25 var(--display); }
+    .scenario-card p, .scenario-card li { font-size: .84rem; line-height: 1.45; }
+    .scenario-card ul { padding-left: 19px; margin-block: 10px; }
+    .scenario-card li + li { margin-top: 4px; }
+    .scenario-impact { padding-block: 9px; border-block: 1px solid var(--line); }
+    .scenario-impact p + p { margin-top: 5px; }
+    .scenario-watch { margin-top: 9px; color: var(--muted); }
+    #report-failure { padding: 12px 14px; margin: 0 0 18px; border-radius: 9px;
+      background: #fff4e5; color: #613c1d; }
     .report-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 9px; margin: 0 0 24px; }
     .report-metric { padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--wash); min-width: 0; }
     .report-metric dt { color: var(--accent); font-size: .72rem; font-weight: 750; }
@@ -291,6 +311,7 @@
 
         <div class="saved-controls">
           <h3>Saved evidence</h3>
+          <a class="action secondary" href="/?report=CPRT_2026-12-01">Open saved Copart report</a>
           <button id="saved-joined" class="action secondary" type="button">Run from saved evidence</button>
           <p class="note">Open an NVDA or WMT report and worksheet offline.</p>
           <div class="shortcut-list" role="group" aria-label="Saved evidence tickers">
@@ -322,6 +343,13 @@
             </div>
             <a id="pdf-download" download hidden>Download PDF</a>
           </header>
+          <section id="report-outcome" class="client-result markdown" aria-label="Client recommendation" hidden></section>
+          <section id="report-scenarios" class="report-section" aria-labelledby="scenario-cards-title" hidden>
+            <h3 id="scenario-cards-title">AI scenario cards</h3>
+            <p id="scenario-basis" class="evidence-text"></p>
+            <div id="scenario-cards" class="scenario-grid"></div>
+          </section>
+          <p id="report-failure" hidden></p>
           <dl id="report-metrics" class="report-metrics" hidden></dl>
           <section id="report-finding" class="report-section key-finding" hidden>
             <h3>Key finding</h3>
@@ -362,8 +390,6 @@
           </section>
           <section id="report-decision" class="report-section decision-panel" hidden>
             <h3>Recommendation evidence</h3>
-            <p id="decision-result" role="status"></p>
-            <p id="decision-reason"></p>
             <p id="decision-source" class="evidence-text"></p>
             <p id="decision-alternative" class="evidence-text"></p>
           </section>
@@ -392,7 +418,7 @@
             <p id="crsp-detail" class="evidence-text"></p>
           </section>
           <details id="analysis-details" class="report-details" hidden>
-            <summary id="analysis-title">Research analysis</summary>
+            <summary id="analysis-title">Filing-backed research</summary>
             <div id="research-analysis" class="markdown"></div>
           </details>
           <details id="worksheet-details" class="report-details" hidden>
@@ -539,6 +565,13 @@
       placeholder.hidden = true;
       reportWrap.hidden = false;
 
+      const outcome = document.querySelector('#report-outcome');
+      outcome.innerHTML = brief.outcome_html || '';
+      outcome.hidden = !brief.outcome_html;
+      const failure = document.querySelector('#report-failure');
+      failure.textContent = brief.failure || '';
+      failure.hidden = !brief.failure;
+
       const metrics = document.querySelector('#report-metrics');
       metrics.replaceChildren(...brief.metrics.map((metric) => {
         const card = node('div');
@@ -586,7 +619,7 @@
       // These fragments are rendered server-side with raw HTML and images disabled.
       document.querySelector('#analysis-details').hidden = !brief.analysis_html;
       document.querySelector('#analysis-title').textContent = data.kind === 'fallback'
-        ? 'Saved fallback report and worksheet' : 'Research analysis';
+        ? 'Saved fallback report and worksheet' : 'Filing-backed research';
       document.querySelector('#research-analysis').innerHTML = brief.analysis_html;
       document.querySelector('#worksheet-details').hidden = !brief.worksheet_html;
       document.querySelector('#valuation-worksheet').innerHTML = brief.worksheet_html;
@@ -598,24 +631,61 @@
     const valuationChart = document.querySelector('#valuation-chart');
     const valuationResult = document.querySelector('#valuation-result');
     const currency = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'});
+    const signedCurrency = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', signDisplay: 'exceptZero'});
     const compactCurrency = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD',
       notation: 'compact', maximumFractionDigits: 1});
     const probability = new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 1});
     let shownValuation = null;
 
+    function showScenarioCards(decision) {
+      const cards = decision.scenarios || [];
+      const valuation = decision.valuation;
+      const baseline = valuation?.status === 'available'
+        ? ` Baseline median ${currency.format(valuation.current.median)} per share at the saved ${currency.format(valuation.price)} close.`
+        : '';
+      document.querySelector('#report-scenarios').hidden = !cards.length;
+      document.querySelector('#scenario-basis').textContent =
+        'AI-proposed assumptions. The desk calculates each case on the same filing basis.' + baseline;
+      document.querySelector('#scenario-cards').replaceChildren(...cards.map((scenario) => {
+        const card = node('article');
+        card.className = 'scenario-card';
+        const assumptions = node('ul');
+        assumptions.append(...scenario.assumptions.map((assumption) => node('li', assumption)));
+        const impact = node('div');
+        impact.className = 'scenario-impact';
+        if (scenario.cash_flow_change_millions != null) {
+          impact.append(node('p', `Annual owner cash flow ${signedCurrency.format(scenario.cash_flow_change_millions)}M`));
+        }
+        if (scenario.median_value != null) {
+          impact.append(
+            node('p', `Median value ${currency.format(scenario.median_value)} per share (${signedCurrency.format(scenario.median_change)})`),
+            node('p', `${probability.format(scenario.share_above_close)} of modeled values above the saved close`)
+          );
+          if (scenario.median_change_breakdown) {
+            const parts = scenario.median_change_breakdown;
+            impact.append(node('p', `Cash flow first ${signedCurrency.format(parts.cash_flow_first)} per share. Return or growth effect after that ${signedCurrency.format(parts.return_and_growth_after)} per share.`));
+          }
+        } else {
+          impact.append(node('p', scenario.reason));
+        }
+        const watch = node('p', `Next filing to check · ${scenario.watch}`);
+        watch.className = 'scenario-watch';
+        card.append(node('h4', scenario.title), node('p', scenario.mechanism), assumptions, impact, watch);
+        return card;
+      }));
+    }
+
     function showDecision(decision) {
+      showScenarioCards(decision);
       const review = decision.recommendation;
-      document.querySelector('#report-decision').hidden = !review;
-      document.querySelector('#decision-result').textContent = !review ? '' : review.status === 'withheld'
-        ? 'Recommendation withheld' : `Deciding number supported · Advisor view: ${review.recommendation}`;
-      document.querySelector('#decision-reason').textContent = review?.reason || '';
       document.querySelector('#decision-source').textContent = review?.accession
         ? `Deciding number: ${review.claimed_percent}% · Accession ${review.accession} · Lines ${review.line_start}–${review.line_end}` : '';
       const possible = review?.possible_source;
-      const confirmed = review?.evidence;
+      const confirmed = review?.evidence || review?.quarterly_deciding_evidence || review?.quarterly_operating_income;
+      document.querySelector('#report-decision').hidden = !review?.accession && !possible && !confirmed?.quote;
       document.querySelector('#decision-alternative').textContent = possible
         ? `A matching quarterly row appears at line ${possible.line}: ${possible.quote}. Recheck the citation before using the view.`
-        : confirmed ? `Quarterly periods: ${confirmed.periods.join(' and ')} · ${confirmed.quote}` : '';
+        : confirmed?.quote ? `Quarterly periods: ${confirmed.periods.join(' and ')} · ${confirmed.quote}` : '';
 
       shownValuation = decision.valuation;
       document.querySelector('#report-valuation').hidden = !shownValuation;
@@ -821,6 +891,7 @@
           showTracker(item);
           replayButton.hidden = false;
           showReport(item, runId);
+          reportWrap.scrollIntoView({block: 'start'});
           setBusy(false);
           stream.close();
         }
@@ -833,18 +904,18 @@
           fallbackMeta.textContent = [
             `Ticker: ${item.ticker}`,
             `Saved run: ${item.saved_run}`,
-            `Failure reason: ${item.failure_reason}`,
             `Fallback report: ${item.fallback_report_path}`,
             `Fallback worksheet: ${item.fallback_worksheet_path}`,
             `Missing outputs: ${item.missing_outputs.join(', ')}`
           ].join('\n');
           fallbackMeta.hidden = false;
           showReport(item, runId);
+          reportWrap.scrollIntoView({block: 'start'});
           setBusy(false);
           stream.close();
         }
         if (item.kind === 'error') {
-          showError(item.message);
+          showError(item.display_message || item.message);
           stream.close();
         }
       };
@@ -904,7 +975,8 @@
         showReport(data, activeRun);
         log.textContent = data.log;
         logWrap.hidden = !data.log;
-        replayButton.hidden = false;
+        replayButton.hidden = data.replay_available === false;
+        reportWrap.scrollIntoView({block: 'start'});
         setBusy(false);
       } catch (err) {
         showError(err.message);
