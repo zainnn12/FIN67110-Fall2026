@@ -4,7 +4,7 @@
 - **Team:** Three Musketeers — FIN 67110, Fall 2026
 - **Review preparation date:** December 11, 2026
 - **Reviewed commit:** `346275b81ed01c15c9101b32c83b617916203972`
-- **Status:** Personal source checks and marks confirmed on December 12, 2026. Ansh disclosed AI assistance for cross-verification. A separate AI-free pass remains unconfirmed.
+- **Status:** Ansh confirmed completing the final source review without AI on December 12, 2026. His initial review used AI for cross-verification.
 
 ## 1. Scope and conclusion
 
@@ -121,6 +121,6 @@ These are potential stale-data/citation issues in the original report, not new e
 
 ChatGPT assisted with the source comparisons, arithmetic, standalone Python reproduction and preparation of this document.
 
-**Personal confirmation:** Ansh reported personally reviewing the 11 source rows with AI cross-verification. On December 12, 2026, he confirmed agreement with all existing marks and reported no corrections. A separate AI-free pass remains unconfirmed.
+**Manual review confirmation:** On December 12, 2026, Ansh confirmed completing the final 11-row source review without AI. He agreed with all existing marks and reported no corrections.
 
 **Confirmed scoped counts:** 0 errors and 1 missing valuation in the 11-row table.
